@@ -1,8 +1,8 @@
 import { STUDENTS } from '../data/students';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
-import { DEFAULT_ENDING, MAX_ROUTINE } from './routine';
+import { addMove, DEFAULT_ENDING } from './routine';
 import { cleanName, findSaved } from './savedRoutines';
-import { SKILLS, TRICK_TYPES, type Medal, type SkillXp, type Student } from './types';
+import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
 /** Version 2 added timing and saved routines, version 3 endings. Older saves are brought up to date when read. */
@@ -45,7 +45,7 @@ function startingTiming(xp: SkillXp, least: number): number {
  * Reads a save. Anything missing or damaged falls back to its starting value, and
  * moves that no longer exist are dropped. A routine with no ending gets the default. Returns null if it is not a save at all.
  */
-export function parseSave(text: string | null, knownMoves: ReadonlySet<string>, knownEndings: ReadonlySet<string>): GameState | null {
+export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, MoveType>, knownEndings: ReadonlySet<string>): GameState | null {
   if (!text) return null;
   let raw: unknown;
   try {
@@ -70,8 +70,10 @@ export function parseSave(text: string | null, knownMoves: ReadonlySet<string>, 
       if (medal === 'gold' || medal === 'silver' || medal === 'bronze') medals[id] = medal;
     }
   }
+  const typeOf = (id: string) => knownMoves.get(id)!;
+  // Adding them one by one drops any that do not fit.
   const readMoves = (moves: unknown) =>
-    (Array.isArray(moves) ? moves : []).filter((id): id is string => typeof id === 'string' && knownMoves.has(id)).slice(0, MAX_ROUTINE);
+    (Array.isArray(moves) ? moves : []).filter((id): id is string => typeof id === 'string' && knownMoves.has(id)).reduce<string[]>((kept, id) => addMove(kept, id, typeOf), []);
   const readEnding = (ending: unknown) => (typeof ending === 'string' && knownEndings.has(ending) ? ending : DEFAULT_ENDING);
   const savedRoutines: SavedRoutine[] = [];
   for (const entry of Array.isArray(raw.savedRoutines) ? raw.savedRoutines.filter(isObject) : []) {

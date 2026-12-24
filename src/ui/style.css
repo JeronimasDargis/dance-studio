@@ -109,8 +109,10 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .difficulty-bar i { display: block; height: 100%; background: var(--tone); }
 .difficulty b { width: 1.2rem; text-align: right; font-variant-numeric: tabular-nums; }
 .move-add { color: var(--tone); font-weight: 700; font-size: 1.2rem; line-height: 1; text-align: center; }
-.library.full .move { cursor: not-allowed; }
-.library.full .move-add { visibility: hidden; }
+.move-group.closed > p { color: var(--ink); font-weight: 600; }
+.move-group.closed .move { cursor: not-allowed; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--soft); }
+.move-group.closed .move-add { visibility: hidden; }
+.move-group.closed .difficulty { opacity: 0.55; }
 
 .endings { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.5rem 1.25rem; flex-wrap: wrap; }
 .endings h2 { color: var(--tone); font-size: 1.3rem; }
@@ -143,9 +145,11 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .routine .secondary:hover:not(:disabled) { background: #dbe3ee; color: var(--ink); }
 .routine .primary:disabled, .routine .secondary:disabled { background: #39425a; color: #a3aec2; }
 .routine :focus-visible { outline-color: #fff; }
-.slots { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.5rem; }
+.slots { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 0.5rem; }
 .slot { position: relative; display: flex; flex-direction: column; min-height: 5.6rem; padding: 0.45rem 0.55rem; border-radius: 10px; background: var(--wash); color: var(--ink); cursor: grab; }
 .slot.empty { background: none; border: 1.5px dashed #56617b; color: #a9b4c8; cursor: default; }
+.slot.steps-only { border-color: #a97fce; color: #dcc3f2; }
+.slot.steps-only .slot-number { color: inherit; }
 .slot.ending { cursor: default; margin-left: 0.4rem; }
 .slot.ending .slot-name { cursor: pointer; }
 .slot.over { outline: 3px solid #fff; outline-offset: 1px; }
@@ -163,6 +167,9 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .save-tools .quiet { padding: 0.2rem 0; font-weight: 600; color: #fff; }
 .save-tools .quiet:disabled { color: #8490a8; text-decoration: none; }
 .routine-summary > div:first-child > p { flex-basis: 100%; }
+.places { display: inline-block; margin-right: 0.5rem; padding: 0 0.55rem; border-radius: 6px; box-shadow: inset 0 0 0 1.5px #56617b; white-space: nowrap; }
+.likely { display: inline-block; }
+.places.steps-only { box-shadow: inset 0 0 0 1.5px #a97fce; color: #dcc3f2; }
 
 /* Saved routines */
 .saved { width: min(44rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); padding: 1.25rem; border: 0; border-radius: 14px; color: var(--ink); background: var(--panel); }
@@ -299,6 +306,8 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 /* Laptops: keep the moves and the endings in view together above the routine. */
 @media (min-width: 1001px) and (max-width: 1380px) {
   .difficulty-bar { display: none; }
+  .slot { padding-inline: 0.45rem; }
+  .slot-name { font-size: 0.88rem; letter-spacing: -0.01em; }
 }
 @media (min-width: 1001px) and (max-height: 800px) {
   .choreography-top { padding-block: 0.7rem 0.6rem; }
@@ -306,7 +315,8 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .move { min-height: 2rem; padding-block: 0.15rem; }
   .ending-choice { min-height: 2.2rem; }
   .endings p { display: none; }
-  .routine { padding-block: 0.7rem; }
+  .routine { padding-block: 0.55rem 0.6rem; }
+  .routine-summary { margin-bottom: 0.5rem; }
 }
 @media (max-width: 1000px) {
   .difficulty-bar { width: 72px; }
@@ -314,7 +324,7 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .preview { order: -1; display: grid; grid-template-columns: minmax(180px, 1fr) 1.4fr; }
   .preview-view { max-height: none; min-height: 100%; }
   .library { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .slot.ending { grid-column: 1 / -1; min-height: 0; margin-left: 0; }
   .routine { position: static; }
   .venue { grid-template-columns: minmax(0, 1fr) auto; }

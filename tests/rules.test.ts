@@ -4,7 +4,7 @@ import secondSave from './fixtures/save-v2.json?raw';
 import { createRng, mixSeed } from '../src/core/rng';
 import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, isChanged, loadRoutine, MAX_NAME, renameRoutine, saveRoutine } from '../src/core/savedRoutines';
 import { expectedTimingShare, MAX_TIMING_CHANGE, ON_BEAT, rollTiming, timingGrade, timingShare, timingSpread, WORST_TIMING } from '../src/core/timing';
-import { addMove, DEFAULT_ENDING, MAX_ROUTINE, removeMove, reorderMove } from '../src/core/routine';
+import { addMove, DEFAULT_ENDING, hasRoom, MAX_ROUTINE, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../src/core/routine';
 import { newGame, parseSave, serialise } from '../src/core/save';
 import {
   addXp, entryProblem, isUnlocked, MAX_LEVEL, MAX_XP, medalFor, settleCompetition, skillLevel, train, trainingCost, TRAINING_XP, xpEarned, xpForLevel,
@@ -13,7 +13,7 @@ import { judgePerformance, likelyScore, movePoints, outcomeChances, OUTCOME_SHAR
 import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
-import { getMove, MOVE_IDS } from '../src/data/moves';
+import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 
 const team = (level: number, timing = level): Student[] =>
   ['a', 'b', 'c', 'd'].map((id) => ({ id, xp: { turn: xpForLevel(level), leap: xpForLevel(level), jump: xpForLevel(level), timing: xpForLevel(timing) } }));
@@ -316,7 +316,7 @@ describe('saved routines', () => {
 
   it('is not changed by later edits to the routine', () => {
     const s = saveRoutine(working(['saute']), 'One');
-    expect(addMove(s.routine, 'soutenu')).toHaveLength(2);
+    expect(addMove(s.routine, 'soutenu', typeOf)).toHaveLength(2);
     expect(s.savedRoutines[0].moves).toEqual(['saute']);
   });
 
@@ -356,29 +356,64 @@ describe('saved routines', () => {
 describe('routine editing', () => {
   it('adds, inserts, reorders and removes without changing the original', () => {
     const start = ['a', 'b', 'c'];
-    expect(addMove(start, 'x')).toEqual(['a', 'b', 'c', 'x']);
-    expect(addMove(start, 'x', 1)).toEqual(['a', 'x', 'b', 'c']);
+    expect(addMove(start, 'x', () => 'turn')).toEqual(['a', 'b', 'c', 'x']);
+    expect(addMove(start, 'x', () => 'turn', 1)).toEqual(['a', 'x', 'b', 'c']);
     expect(reorderMove(start, 0, 2)).toEqual(['b', 'c', 'a']);
     expect(reorderMove(start, 2, 0)).toEqual(['c', 'a', 'b']);
     expect(removeMove(start, 1)).toEqual(['a', 'c']);
     expect(start).toEqual(['a', 'b', 'c']);
   });
 
-  it('stops at the limit', () => {
-    const full = Array<string>(MAX_ROUTINE).fill('a');
-    expect(addMove(full, 'b')).toEqual(full);
+  const step = 'grapevine';
+  const build = (ids: string[]) => ids.reduce<string[]>((routine, id) => addMove(routine, id, typeOf), []);
+
+  it('takes eight moves of any kind, and two more steps', () => {
+    const tricks = Array<string>(OPEN_PLACES).fill('saute');
+    expect(build([...tricks, 'soutenu'])).toEqual(tricks);
+    expect(hasRoom(tricks, 'turn', typeOf)).toBe(false);
+    expect(hasRoom(tricks, 'step', typeOf)).toBe(true);
+    const full = [...tricks, step, step];
+    expect(build(full)).toEqual(full);
+    expect(build([...full, step])).toEqual(full);
+    expect(build(Array<string>(12).fill(step))).toHaveLength(MAX_ROUTINE);
+  });
+
+  it('lets steps go anywhere, using their own places first', () => {
+    expect(placesUsed([step, 'saute', step, step], typeOf)).toEqual({ open: 2, step: 2 });
+    const full = build([step, step, ...Array<string>(OPEN_PLACES).fill('saute')]);
+    expect(full).toHaveLength(MAX_ROUTINE);
+    expect(addMove(Array<string>(OPEN_PLACES).fill('saute'), step, typeOf, 3)[3]).toBe(step);
+  });
+
+  it('keeps to the limits however a routine is edited', () => {
+    const rng = createRng(5);
+    let routine: string[] = [];
+    let longest = 0;
+    for (let i = 0; i < 5000; i++) {
+      const at = Math.floor(rng() * (routine.length + 1));
+      const what = rng();
+      if (what < 0.6) routine = addMove(routine, MOVES[Math.floor(rng() * MOVES.length)].id, typeOf, at);
+      else if (what < 0.8) routine = reorderMove(routine, at, Math.floor(rng() * 10));
+      else routine = removeMove(routine, at);
+      const used = placesUsed(routine, typeOf);
+      expect(used.open).toBeLessThanOrEqual(OPEN_PLACES);
+      expect(used.step).toBeLessThanOrEqual(STEP_PLACES);
+      expect(build(routine)).toEqual(routine);
+      longest = Math.max(longest, routine.length);
+    }
+    expect(longest).toBe(MAX_ROUTINE);
   });
 });
 
 describe('saving', () => {
   it('survives a round trip', () => {
     const state = { ...newGame(12), money: 345, routine: ['saute', 'saute'], ending: 'low-kneel', routineName: 'Twice', savedRoutines: [{ name: 'Twice', moves: ['saute', 'saute'], ending: 'layback' }], medals: { village: 'silver' as const }, competitionsDanced: 3 };
-    expect(parseSave(serialise(state), MOVE_IDS, ENDING_IDS)).toEqual(state);
+    expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS)).toEqual(state);
   });
 
   it('brings a real save from the first version up to date', () => {
     const old = JSON.parse(oldSave);
-    const state = parseSave(oldSave, MOVE_IDS, ENDING_IDS)!;
+    const state = parseSave(oldSave, MOVE_KINDS, ENDING_IDS)!;
     for (const key of ['money', 'routine', 'medals', 'seed', 'competitionsDanced', 'rehearsalsDanced'] as const) expect(state[key]).toEqual(old[key]);
     state.students.forEach((s, i) => {
       const { timing, ...rest } = s.xp;
@@ -390,47 +425,63 @@ describe('saving', () => {
     expect(state.savedRoutines).toEqual([]);
     expect(isUnlocked(state, COMPETITIONS, 1)).toBe(true);
     // Once saved again it must read back exactly, not be converted twice.
-    expect(parseSave(serialise(state), MOVE_IDS, ENDING_IDS)).toEqual(state);
+    expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS)).toEqual(state);
   });
 
   it('brings a real save from the second version up to date, with the default ending', () => {
     const old = JSON.parse(secondSave);
-    const state = parseSave(secondSave, MOVE_IDS, ENDING_IDS)!;
+    const state = parseSave(secondSave, MOVE_KINDS, ENDING_IDS)!;
     const { version, savedRoutines, ...same } = old;
     expect(version).toBe(2);
     expect(state).toEqual({ ...same, ending: DEFAULT_ENDING, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING })) });
     expect(savedRoutines).toHaveLength(2);
     expect(isChanged(state)).toBe(false);
-    expect(parseSave(serialise(state), MOVE_IDS, ENDING_IDS)).toEqual(state);
+    expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS)).toEqual(state);
+  });
+
+  it('keeps a full routine of ten, and trims one that breaks the limits', () => {
+    const tricks = Array<string>(OPEN_PLACES).fill('saute');
+    const full = ['grapevine', ...tricks, 'grapevine'];
+    const state = { ...newGame(3), routine: full, routineName: 'Ten', savedRoutines: [{ name: 'Ten', moves: full, ending: DEFAULT_ENDING }] };
+    expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS)).toEqual(state);
+    const tooMany = parseSave(serialise({ ...state, routine: [...tricks, 'soutenu', 'grapevine'] }), MOVE_KINDS, ENDING_IDS)!;
+    expect(tooMany.routine).toEqual([...tricks, 'grapevine']);
+  });
+
+  it('keeps medals and open competitions won under lower targets', () => {
+    const medals = { village: 'gold' as const, town: 'bronze' as const };
+    const state = parseSave(serialise({ ...newGame(3), medals }), MOVE_KINDS, ENDING_IDS)!;
+    expect(state.medals).toEqual(medals);
+    expect(COMPETITIONS.map((_, i) => isUnlocked(state, COMPETITIONS, i))).toEqual([true, true, true, false, false]);
   });
 
   it('swaps an ending it does not know for the default', () => {
-    const state = parseSave(JSON.stringify({ version: 3, ending: 'moonwalk', savedRoutines: [{ name: 'A', moves: ['saute'], ending: 4 }] }), MOVE_IDS, ENDING_IDS)!;
+    const state = parseSave(JSON.stringify({ version: 3, ending: 'moonwalk', savedRoutines: [{ name: 'A', moves: ['saute'], ending: 4 }] }), MOVE_KINDS, ENDING_IDS)!;
     expect(state.ending).toBe(DEFAULT_ENDING);
     expect(state.savedRoutines[0].ending).toBe(DEFAULT_ENDING);
   });
 
   it('does not send an experienced old team back to the start on timing', () => {
     const xp = { turn: xpForLevel(12), leap: xpForLevel(12), jump: xpForLevel(12) };
-    const state = parseSave(JSON.stringify({ version: 1, seed: 1, students: [{ id: 'mei', xp }] }), MOVE_IDS, ENDING_IDS)!;
+    const state = parseSave(JSON.stringify({ version: 1, seed: 1, students: [{ id: 'mei', xp }] }), MOVE_KINDS, ENDING_IDS)!;
     expect(skillLevel(state.students.find((s) => s.id === 'mei')!.xp.timing)).toBeGreaterThan(9);
   });
 
   it('repairs damaged saved routines', () => {
     const savedRoutines = [{ name: 'Good', moves: ['saute', 'moonwalk'] }, { name: 'good', moves: ['saute'] }, { name: '', moves: ['saute'] }, { name: 'Empty', moves: [] }, 7];
-    const state = parseSave(JSON.stringify({ version: 2, savedRoutines, routineName: 'Missing' }), MOVE_IDS, ENDING_IDS)!;
+    const state = parseSave(JSON.stringify({ version: 2, savedRoutines, routineName: 'Missing' }), MOVE_KINDS, ENDING_IDS)!;
     expect(state.savedRoutines).toEqual([{ name: 'Good', moves: ['saute'], ending: DEFAULT_ENDING }]);
     expect(state.routineName).toBeNull();
   });
 
   it('rejects things that are not saves', () => {
-    for (const text of [null, '', 'nope', '[]', '{}', '{"version":99}']) expect(parseSave(text, MOVE_IDS, ENDING_IDS)).toBeNull();
+    for (const text of [null, '', 'nope', '[]', '{}', '{"version":99}']) expect(parseSave(text, MOVE_KINDS, ENDING_IDS)).toBeNull();
   });
 
   it('repairs damaged saves', () => {
     const state = parseSave(
       JSON.stringify({ version: 1, money: -5, students: [{ id: 'mei', xp: { turn: 'lots', leap: 1e9 } }], routine: ['saute', 'moonwalk', 4], medals: { village: 'tin' } }),
-      MOVE_IDS,
+      MOVE_KINDS,
       ENDING_IDS,
     )!;
     expect(state.money).toBe(0);

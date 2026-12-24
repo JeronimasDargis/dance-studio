@@ -1,4 +1,5 @@
 import { makeClip, type Clip } from '../../dance/clip';
+import type { MoveType } from '../../core/types';
 import { JUMPS } from './jumps';
 import { LEAPS } from './leaps';
 import { STEPS } from './steps';
@@ -10,7 +11,9 @@ export type { MoveDefinition } from './types';
 export const MOVES: readonly MoveDefinition[] = [...TURNS, ...LEAPS, ...JUMPS, ...STEPS];
 
 const byId = new Map(MOVES.map((m) => [m.id, m]));
-export const MOVE_IDS: ReadonlySet<string> = new Set(byId.keys());
+/** Every move there is, for checking saves. */
+export const MOVE_KINDS: ReadonlyMap<string, MoveType> = new Map(MOVES.map((m) => [m.id, m.type]));
+export const typeOf = (id: string): MoveType => getMove(id).type;
 
 export function getMove(id: string): MoveDefinition {
   const move = byId.get(id);

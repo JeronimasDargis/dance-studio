@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_ROUTINE, OPEN_PLACES } from '../src/core/routine';
 import { getClip, MOVES } from '../src/data/moves';
 import { COUNT_IN, Director } from '../src/dance/director';
 import { ENDING_HIT, ENDINGS, getEndingClip } from '../src/data/endings';
@@ -71,6 +72,23 @@ describe('the arrangement', () => {
     for (const e of ENDINGS) {
       const director = new Director([{ clip: getClip('saute') }], undefined, { clip: getEndingClip(e.id) });
       expect(arrange(COUNT_IN, director.endStart).at(-1)!.beat).toBe(director.hitBeat);
+    }
+  });
+
+  it('fits the longest routines: a bass note under every landing, and one final chord on the ending', () => {
+    const long = MOVES.filter((m) => m.beats > 4).map((m) => m.id);
+    expect(long.length).toBeGreaterThan(0);
+    for (const trick of ['saute', long[0]]) {
+      const routine = ['grapevine', ...Array<string>(OPEN_PLACES).fill(trick), 'grapevine'];
+      expect(routine).toHaveLength(MAX_ROUTINE);
+      const director = new Director(routine.map((id) => ({ clip: getClip(id) })), undefined, { clip: getEndingClip(ENDINGS[0].id) });
+      for (const start of [0, FORM.length / 2]) {
+        const notes = arrange(COUNT_IN, director.endStart, start);
+        const at = (beat: number) => notes.filter((n) => Math.abs(n.beat - beat) < 1e-6);
+        for (const s of director.segments) expect(at(s.start + s.clip.accent).map((n) => n.instrument)).toContain('bass');
+        expect(notes.at(-1)!.beat).toBe(director.hitBeat);
+        expect(at(director.hitBeat).find((n) => n.instrument === 'bass')!.pitch! % 12).toBe(5);
+      }
     }
   });
 });

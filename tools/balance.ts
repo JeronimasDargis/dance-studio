@@ -4,24 +4,28 @@
  */
 import { entryProblem, isUnlocked, medalFor, settleCompetition, skillLevel, train, trainingCost, xpForLevel, type GameState } from '../src/core/progression';
 import { createRng, mixSeed } from '../src/core/rng';
-import { MAX_ROUTINE } from '../src/core/routine';
+import { hasRoom, OPEN_PLACES } from '../src/core/routine';
 import { newGame } from '../src/core/save';
 import { judgePerformance, likelyScore } from '../src/core/scoring';
 import { OUTCOMES, SKILLS, TRICK_TYPES, type Outcome, type Skill, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
-import { MOVES, type MoveDefinition } from '../src/data/moves';
+import { MOVES, typeOf, type MoveDefinition } from '../src/data/moves';
 
 /**
  * The highest-scoring routine on paper, with at least one of each trick and no repeats.
- * Steps are used when they earn their place, or exactly `steps` of them if given.
+ * Dances as many steps as score best, or exactly `steps` of them if given.
  */
 function bestRoutine(students: readonly Student[], steps?: number): MoveDefinition[] {
   const worth = new Map(MOVES.map((m) => [m, likelyScore([m], students)]));
   const ranked = [...MOVES].sort((a, b) => worth.get(b)! - worth.get(a)!);
   const must = TRICK_TYPES.map((t) => ranked.find((m) => m.type === t)!);
   if (steps !== undefined) must.push(...ranked.filter((m) => m.type === 'step').slice(0, steps));
-  const rest = ranked.filter((m) => !must.includes(m) && (steps === undefined || m.type !== 'step'));
-  return [...must, ...rest].slice(0, MAX_ROUTINE);
+  const routine = [...must];
+  for (const move of ranked) {
+    if (must.includes(move) || (steps !== undefined && move.type === 'step')) continue;
+    if (hasRoom(routine.map((m) => m.id), move.type, typeOf)) routine.push(move);
+  }
+  return routine;
 }
 const ofDifficulty = (...ds: number[]) => ds.map((d, i) => MOVES.find((m) => m.difficulty === d && m.type === TRICK_TYPES[i % 3])!);
 
@@ -131,14 +135,15 @@ function game() {
 function stuck() {
   console.log('\nNobody gets stuck: £0, no training, free competition only (2,000 studios each)');
   const random = (rng: () => number) => {
-    // Four to eight moves picked blindly, with one of each type so the judges accept it.
+    // Eight moves picked blindly, with one of each type so the judges accept it.
     const pick = (from: readonly MoveDefinition[]) => from[Math.floor(rng() * from.length)];
     const routine = TRICK_TYPES.map((t) => pick(MOVES.filter((m) => m.type === t)));
-    while (routine.length < MAX_ROUTINE) routine.push(pick(MOVES));
+    while (routine.length < OPEN_PLACES) routine.push(pick(MOVES));
     return routine;
   };
   const hopeless: [string, (seed: number) => MoveDefinition[]][] = [
-    ['sensible routine', () => bestRoutine(start)],
+    ['sensible routine, step places used', () => bestRoutine(start)],
+    ['sensible routine, eight moves', () => bestRoutine(start, 0)],
     ['easiest moves only', () => easy],
     ['eight moves picked at random', (seed) => random(createRng(seed))],
     ['hardest moves only', () => hard],
@@ -155,7 +160,7 @@ function stuck() {
       }
       return Infinity;
     }).sort((a, b) => a - b);
-    console.log(`  ${label.padEnd(30)} first medal after ${waits[1000]} (median), ${waits[1980]} (99 in 100), ${waits[1999]} (worst)`);
+    console.log(`  ${label.padEnd(36)} first medal after ${waits[1000]} (median), ${waits[1980]} (99 in 100), ${waits[1999]} (worst)`);
   }
   console.log('  Unluckiest possible studio, chance of a medal next time after missing every one so far:');
   for (const missed of [0, 5, 10, 15, 20]) {
@@ -169,13 +174,13 @@ function stuck() {
   }
 }
 
-/** Is a step worth one of the eight places in a routine? */
+/** Are steps worth dancing? Up to two fit beside eight tricks; each one after that replaces a trick. */
 function steps() {
-  console.log('\nBest routine with a set number of steps (average score, and share of what tricks alone would score)');
+  console.log('\nBest routine with a set number of steps (average score, and share of what eight tricks alone would score)');
   for (const [name, students] of [['starting team', start], ...[4, 6, 8, 10, 14, 20].map((l) => [`level ${l} team`, team(l)] as const)] as const) {
     const score = (n?: number) => likelyScore(bestRoutine(students, n), students);
     const free = bestRoutine(students).filter((m) => m.type === 'step').length;
-    console.log(`  ${name.padEnd(15)} ${[0, 1, 2, 3].map((n) => `${n} steps ${String(score(n)).padStart(4)} (${Math.round((score(n) / score(0)) * 100)}%)`).join('   ')}   best choice uses ${free}`);
+    console.log(`  ${name.padEnd(15)} ${[0, 1, 2, 3, 4].map((n) => `${n} steps ${String(score(n)).padStart(4)} (${Math.round((score(n) / score(0)) * 100)}%)`).join('   ')}   best choice uses ${free}`);
   }
   console.log('\nCompetitions to win the final, always dancing a set number of steps (300 players who train)');
   for (const n of [0, 1, 2, 3, undefined]) {

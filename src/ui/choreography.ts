@@ -1,10 +1,10 @@
 import { skillLevel } from '../core/progression';
-import { addMove, MAX_ROUTINE, removeMove, reorderMove } from '../core/routine';
+import { addMove, hasRoom, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../core/routine';
 import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
 import { likelyScore, movePoints, outcomeChances } from '../core/scoring';
-import { MOVE_TYPES, skillFor } from '../core/types';
+import { MOVE_TYPES, skillFor, type MoveType } from '../core/types';
 import { ENDINGS, getEnding, getEndingClip, type EndingDefinition } from '../data/endings';
-import { getClip, getMove, MOVES, type MoveDefinition } from '../data/moves';
+import { getClip, getMove, MOVES, typeOf, type MoveDefinition } from '../data/moves';
 import { STUDENTS } from '../data/students';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
 import { BEATS_PER_SECOND } from '../dance/tempo';
@@ -61,6 +61,12 @@ export function choreographyScreen(app: App): Screen {
     ]);
   };
 
+  const fits = (type: MoveType) => hasRoom(app.state.routine, type, typeOf);
+  /** Why a type of move cannot be added, or null if it can. */
+  const refusal = (type: MoveType) => {
+    if (fits(type)) return null;
+    return fits('step') ? `All ${OPEN_PLACES} places for any move are taken. Only steps fit now.` : 'The routine is full. Remove a move to make room.';
+  };
   const change = (routine: string[], message: string, focusKey?: string) => {
     app.update({ ...app.state, routine });
     announce(message);
@@ -69,9 +75,12 @@ export function choreographyScreen(app: App): Screen {
   };
   const add = (move: MoveDefinition, at?: number) => {
     preview(move);
-    if (app.state.routine.length >= MAX_ROUTINE) return announce(`The routine is full. ${MAX_ROUTINE} moves is the limit.`);
+    const why = refusal(move.type);
+    if (why) return announce(why);
     const place = at ?? app.state.routine.length;
-    change(addMove(app.state.routine, move.id, place), `${move.name} added as move ${place + 1} of ${app.state.routine.length + 1}.`);
+    const next = addMove(app.state.routine, move.id, typeOf, place);
+    const onlySteps = fits('turn') && !hasRoom(next, 'turn', typeOf) && hasRoom(next, 'step', typeOf);
+    change(next, `${move.name} added as move ${place + 1} of ${next.length}.${onlySteps ? ' Only steps fit now.' : ''}`);
   };
   const remove = (index: number) => {
     const name = getMove(app.state.routine[index]).name;
@@ -94,7 +103,7 @@ export function choreographyScreen(app: App): Screen {
   };
   const target = (index: number) => ({
     dragover: (e: DragEvent) => {
-      if (!drag) return;
+      if (!drag || (drag.kind === 'move' && !fits(typeOf(drag.id)))) return;
       e.preventDefault();
       (e.currentTarget as HTMLElement).classList.add('over');
     },
@@ -140,18 +149,16 @@ export function choreographyScreen(app: App): Screen {
       ),
     );
 
+  const groups = MOVE_TYPES.map((type) => {
+    const note = h('p', { id: `note-${type}` });
+    const moves = MOVES.filter((m) => m.type === type).map(moveRow);
+    const element = h('section', { class: `move-group ${type}`, 'aria-labelledby': `group-${type}` }, h('h2', { id: `group-${type}` }, TYPE_NAMES[type]), note, h('ul', {}, moves));
+    return { type, note, element, buttons: moves.map((row) => row.querySelector('button')!) };
+  });
   const library = h(
     'div',
     { class: 'library' },
-    MOVE_TYPES.map((type) =>
-      h(
-        'section',
-        { class: `move-group ${type}`, 'aria-labelledby': `group-${type}` },
-        h('h2', { id: `group-${type}` }, TYPE_NAMES[type]),
-        h('p', {}, TYPE_NOTES[type]),
-        h('ul', {}, MOVES.filter((m) => m.type === type).map(moveRow)),
-      ),
-    ),
+    groups.map((g) => g.element),
     h(
       'section',
       { class: 'endings ending', 'aria-labelledby': 'group-ending' },
@@ -186,7 +193,21 @@ export function choreographyScreen(app: App): Screen {
     );
   }
 
-  const drawFull = () => library.classList.toggle('full', app.state.routine.length >= MAX_ROUTINE);
+  /** Shows which types of move still fit, and why the others do not. */
+  const drawFull = () => {
+    for (const { type, note, element, buttons } of groups) {
+      const open = fits(type);
+      element.classList.toggle('closed', !open);
+      note.textContent = open ? TYPE_NOTES[type] : fits('step') ? 'No places left: only steps fit' : 'The routine is full';
+      for (const button of buttons) {
+        if (open) ['aria-disabled', 'aria-describedby'].forEach((name) => button.removeAttribute(name));
+        else {
+          button.setAttribute('aria-disabled', 'true');
+          button.setAttribute('aria-describedby', note.id);
+        }
+      }
+    }
+  };
 
   const saved = savedRoutinesDialog(app, () => {
     drawRoutine('saved');
@@ -211,7 +232,7 @@ export function choreographyScreen(app: App): Screen {
     drawFull();
   };
 
-  /** Always last, after the eight move slots. */
+  /** Always last, after the places for moves. */
   const endingSlot = () => {
     const ending = getEnding(app.state.ending);
     return h(
@@ -241,11 +262,11 @@ export function choreographyScreen(app: App): Screen {
     if (focusKey !== 'keep') clearing = false;
     const { routine, students, routineName, savedRoutines } = app.state;
     const unsaved = routine.length > 0 && isChanged(app.state);
+    const used = placesUsed(routine, typeOf);
+    const free = [...Array<string>(OPEN_PLACES - used.open).fill('Any move'), ...Array<string>(STEP_PLACES - used.step).fill('Steps only')];
     refill(
       slots,
-      [...Array.from({ length: MAX_ROUTINE }, (_, i) => {
-        const id = routine[i];
-        if (!id) return h('li', { class: 'slot empty', on: target(i) }, h('span', { class: 'slot-number' }, i + 1), i === routine.length ? h('span', { class: 'slot-hint' }, 'Add a move') : null);
+      [...routine.map((id, i) => {
         const move = getMove(id);
         return h(
           'li',
@@ -279,6 +300,9 @@ export function choreographyScreen(app: App): Screen {
             h('button', { 'data-key': `remove-${i}`, 'aria-label': `Remove ${move.name}`, title: 'Remove', on: { click: () => remove(i) } }, '✕'),
           ),
         );
+      }), ...free.map((label, n) => {
+        const i = routine.length + n;
+        return h('li', { class: `slot empty${label === 'Steps only' ? ' steps-only' : ''}`, on: target(i) }, h('span', { class: 'slot-number' }, i + 1), h('span', { class: 'slot-hint' }, label));
       }), endingSlot()],
       focusKey,
     );
@@ -300,8 +324,8 @@ export function choreographyScreen(app: App): Screen {
           'p',
           {},
           routine.length
-            ? [`${routine.length} of ${MAX_ROUTINE} moves. Your team would score about `, h('b', {}, points(likelyScore(moves, students))), repeats ? '. Repeated moves score less.' : '.']
-            : `Pick up to ${MAX_ROUTINE} moves from the lists above. Everyone dances them together, in this order.`,
+            ? [h('span', { class: 'places' }, 'Any move ', h('b', {}, `${used.open} of ${OPEN_PLACES}`)), h('span', { class: 'places steps-only' }, 'Steps only ', h('b', {}, `${used.step} of ${STEP_PLACES}`)), h('span', { class: 'likely' }, 'Your team would score about ', h('b', {}, points(likelyScore(moves, students))), '.'), repeats ? ' Repeated moves score less.' : null]
+            : `Pick up to ${OPEN_PLACES} moves of any kind, plus ${STEP_PLACES} more steps if you like. Steps can go anywhere in the order.`,
         ),
       ),
       h(

@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/core/rng';
 import { rollTiming } from '../src/core/timing';
-import { DEFAULT_ENDING, MAX_ROUTINE } from '../src/core/routine';
+import { DEFAULT_ENDING, OPEN_PLACES, STEP_PLACES } from '../src/core/routine';
 import { movePoints } from '../src/core/scoring';
 import { OUTCOMES, TRICK_TYPES, type Outcome } from '../src/core/types';
 import { ENDING_HIT, ENDING_HOLD, ENDINGS, getEndingClip } from '../src/data/endings';
@@ -371,8 +371,11 @@ describe('a full performance', () => {
     const timingRng = createRng(seed + 1000);
     let late = FORMATION.map(() => 0);
     const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
-    const steps = Array.from({ length: MAX_ROUTINE }, () => ({
-      clip: getClip(pick(MOVES).id),
+    // The longest routine allowed, with the two extra steps put anywhere.
+    const moves = Array.from({ length: OPEN_PLACES }, () => pick(MOVES));
+    for (let i = 0; i < STEP_PLACES; i++) moves.splice(Math.floor(rng() * (moves.length + 1)), 0, pick(MOVES.filter((m) => m.type === 'step')));
+    const steps = moves.map((move) => ({
+      clip: getClip(move.id),
       outcomes: FORMATION.map((): Outcome => (mistakes ? pick(OUTCOMES) : 'clean')),
       timing: (late = late.map((l) => rollTiming(timingLevel, l, timingRng))),
     }));

@@ -6,7 +6,7 @@ import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
 import { judgePerformance } from './core/scoring';
 import { COMPETITIONS } from './data/competitions';
 import { ENDING_IDS } from './data/endings';
-import { getMove, MOVE_IDS } from './data/moves';
+import { getMove, MOVE_KINDS } from './data/moves';
 import { player } from './music/player';
 import { Stage } from './stage/stage';
 import type { App, Screen, ScreenName } from './ui/app';
@@ -32,7 +32,7 @@ try {
 
 function load(): GameState | null {
   try {
-    return parseSave(localStorage.getItem(SAVE_KEY), MOVE_IDS, ENDING_IDS);
+    return parseSave(localStorage.getItem(SAVE_KEY), MOVE_KINDS, ENDING_IDS);
   } catch {
     return null;
   }

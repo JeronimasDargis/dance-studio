@@ -46,11 +46,13 @@ To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/co
 
 Turns, leaps and jumps are tricks. Each has its own skill, and judges want at least one of each. Steps are grounded jazz for linking them, such as a grapevine or a Charleston. They use the timing skill, are easy (difficulty 1 to 3) and score by the same formula, so they are worth less than a hard trick. Judges never ask for one.
 
-A step takes one of the eight places in a routine. Early on that costs next to nothing; for an expert team each step costs about 6% of the score. `npm run balance -- steps` prints the figures.
+A routine has eight places for any move and two more that only steps can fill, so up to ten moves. The two are an allowance, not fixed positions: steps can go anywhere in the order, and they use their own places first. They are optional. Filling both adds about 24% to a new team's score and 12% to an expert team's. A third step takes a trick's place, which costs an expert team about 5%. `npm run balance -- steps` prints the figures. The limits are in `src/core/routine.ts`.
+
+The medal targets assume the step places are used. A studio that trains needs about 30 competitions to win the final, or about 44 if it never dances a step.
 
 ## Endings
 
-Every routine finishes on one of five poses, chosen below the moves. It does not use one of the eight places and scores nothing. The band builds up for a bar and the team hits the pose on the last chord and holds it. Dancers with weak timing arrive early or late.
+Every routine finishes on one of five poses, chosen below the moves. It does not use a place and scores nothing. The band builds up for a bar and the team hits the pose on the last chord and holds it. Dancers with weak timing arrive early or late.
 
 ## Saved routines
 
