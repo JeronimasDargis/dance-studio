@@ -145,7 +145,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
         { class: 'saved-about' },
         h('h3', {}, name, same && h('span', { class: 'saved-now' }, 'On the floor now')),
         h('p', {}, `${moves.map((m) => getMove(m).name).join(', ')}. Ending: ${getEnding(routine.ending).name}. Music: ${getTrack(routine.track).name}.`),
-        h('p', {}, `${plural(moves.length, 'move')}${dancers.length ? `, about ${points(likelyScore(moves.map(getMove), dancers))} points with ${now.id === MAIN ? 'your whole team' : now.name} today` : ''}`),
+        h('p', {}, `${plural(moves.length, 'move')}${dancers.length ? `, about ${points(likelyScore(moves.map(getMove), dancers))} points with ${now.id === MAIN ? 'the main group' : now.name} today` : ''}`),
       ),
       open === 'load' && question('The routine you are working on is not saved. Load this one and lose it?', 'Load anyway', 'Keep working', () => load(name, true)),
       open === 'replace' && question(`Replace ${name} with the routine you are working on?`, 'Replace', 'Keep it as it is', () => replace(name)),

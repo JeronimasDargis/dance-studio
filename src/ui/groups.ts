@@ -1,19 +1,21 @@
-import { activeGroup, allGroups, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, MAIN, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, suggestName, type Group } from '../core/groups';
+import { activeGroup, allGroups, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, MAIN, MAIN_NAME, MAX_GROUP_NAME, MAX_GROUPS, MAX_IN_GROUP, nameProblem, suggestName, type Group } from '../core/groups';
 import { cleanName } from '../core/names';
 import { skillLevel } from '../core/progression';
 import { hasUnsavedWork } from '../core/savedRoutines';
 import { sizeMultiplier } from '../core/scoring';
-import { SKILLS } from '../core/types';
+import { SKILLS, type Student } from '../core/types';
 import { getProfile } from '../data/students';
 import type { App } from './app';
 import { announce, h, plural, points, refill } from './dom';
 import { SKILL_NAMES } from './labels';
 import { likelyWith } from './likely';
+import { portrait } from './portrait';
+import { groupTags, moveThrough, rosterTools } from './roster';
 
 export interface GroupBar {
   element: HTMLElement;
   draw(): void;
-  /** Opens the dialog for changing the active sub-group. */
+  /** Opens the dialog for changing the active group. */
   edit(): void;
 }
 
@@ -62,7 +64,7 @@ export function groupBar(app: App, title: string, onChange: () => void): GroupBa
         h(
           'div',
           { class: 'group-tools' },
-          now.id !== MAIN && h('button', { class: 'quiet', 'data-key': 'group-edit', 'aria-haspopup': 'dialog', on: { click: () => dialog.edit(now.id) } }, 'Edit group'),
+          h('button', { class: 'quiet', 'data-key': 'group-edit', 'aria-haspopup': 'dialog', on: { click: () => dialog.edit(now.id) } }, 'Edit group'),
           h(
             'button',
             {
@@ -84,7 +86,7 @@ export function groupBar(app: App, title: string, onChange: () => void): GroupBa
   return { element: h('section', { class: 'groups', 'aria-label': 'Groups' }, body, dialog.element), draw: () => draw(), edit: () => dialog.edit(app.state.active) };
 }
 
-/** The dialog for making a sub-group, or changing or deleting one. */
+/** The dialog for making a sub-group, or choosing who is in any group. The main group cannot be renamed or deleted. */
 function groupDialog(app: App, onDone: (focusKey: string) => void) {
   /** The group being changed, or null for a new one. */
   let editing: Group | null = null;
@@ -94,7 +96,9 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
   const title = h('h2', { id: 'group-dialog-title' });
   const intro = h('p', { class: 'group-intro' });
   const nameBox = h('input', { id: 'group-name', type: 'text', maxlength: MAX_GROUP_NAME, autocomplete: 'off' });
-  const list = h('ul', { class: 'members' });
+  const nameRow = h('div', { class: 'group-name' }, h('label', { for: 'group-name' }, 'Name'), nameBox);
+  const list = h('ul', { class: 'members', on: { keydown: (e) => moveThrough(e, [...list.querySelectorAll('input')]) } });
+  const roster = rosterTools(app, () => drawList(), () => members);
   const totals = h('div', { class: 'group-totals' });
   const status = h('p', { class: 'dialog-status', role: 'status' });
   const foot = h('div', { class: 'group-foot' });
@@ -105,8 +109,9 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
       'form',
       { on: { submit: (e) => (e.preventDefault(), save()) } },
       h('div', { class: 'saved-head' }, title, h('button', { class: 'quiet', type: 'button', on: { click: () => element.close() } }, 'Cancel')),
-      h('div', { class: 'group-name' }, h('label', { for: 'group-name' }, 'Name'), nameBox),
+      nameRow,
       intro,
+      roster.element,
       h('div', { class: 'member heads', 'aria-hidden': 'true' }, h('span', {}, 'Dancer'), SKILLS.map((skill) => h('span', { class: skill }, SKILL_NAMES[skill]))),
       list,
       totals,
@@ -129,7 +134,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
 
   function save(): void {
     const before = app.state;
-    const problem = nameProblem(before, nameBox.value, editing?.id);
+    const problem = editing?.id === MAIN ? null : nameProblem(before, nameBox.value, editing?.id);
     if (problem) {
       status.textContent = problem;
       return nameBox.focus();
@@ -138,7 +143,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
       status.textContent = 'Choose at least one dancer.';
       return list.querySelector('input')?.focus();
     }
-    const name = cleanName(nameBox.value, MAX_GROUP_NAME);
+    const name = editing?.id === MAIN ? MAIN_NAME : cleanName(nameBox.value, MAX_GROUP_NAME);
     app.update(editing ? editGroup(before, editing.id, name, [...members]) : createGroup(before, name, [...members]));
     element.close();
     announce(`${name} ${editing ? 'changed' : 'created'}, with ${plural(members.size, 'dancer')}.`);
@@ -151,6 +156,50 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
     onDone(`group-${app.state.active}`);
   }
 
+  function drawList(): void {
+    roster.draw();
+    const shown = roster.list();
+    refill(
+      list,
+      shown.length ? shown.map(memberRow) : [h('li', { class: 'nobody-here' }, 'Nobody to show here.')],
+    );
+    list.scrollTop = 0;
+  }
+  function memberRow(student: Student): HTMLElement {
+    const { name, look } = getProfile(student.id);
+    const box = h('input', {
+      type: 'checkbox',
+      checked: members.has(student.id),
+      on: {
+        change: () => {
+          if (box.checked && members.size >= MAX_IN_GROUP) {
+            box.checked = false;
+            status.textContent = `${MAX_IN_GROUP} is the most in a group. Untick someone to make room for ${name}.`;
+            return;
+          }
+          if (box.checked) members.add(student.id);
+          else members.delete(student.id);
+          status.textContent = '';
+          roster.draw();
+          drawTotals();
+        },
+      },
+    });
+    return h(
+      'li',
+      {},
+      h(
+        'label',
+        { class: 'member' },
+        h('span', { class: 'member-name' }, box, portrait(look), h('span', { class: 'member-who' }, name), groupTags(app, student.id)),
+        SKILLS.map((skill) => {
+          const level = Math.floor(skillLevel(student.xp[skill]));
+          return h('span', { class: skill }, h('span', { class: 'sr-only' }, `${SKILL_NAMES[skill]} `), h('span', { class: 'level', style: `--level:${level / 20}` }, level));
+        }),
+      ),
+    );
+  }
+
   function drawTotals(): void {
     const chosen = dancers();
     const average = (skill: (typeof SKILLS)[number]) => chosen.reduce((sum, s) => sum + Math.floor(skillLevel(s.xp[skill])), 0) / chosen.length;
@@ -161,14 +210,14 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
       h(
         'div',
         { class: 'member average' },
-        h('b', {}, chosen.length ? `Average of ${chosen.length}` : 'Nobody chosen'),
+        h('b', {}, `${chosen.length} of ${MAX_IN_GROUP} chosen`),
         SKILLS.map((skill) => h('span', { class: skill }, h('span', { class: 'sr-only' }, `${SKILL_NAMES[skill]} `), h('b', { class: 'level', style: `--level:${chosen.length ? average(skill) / 20 : 0}` }, chosen.length ? String(Math.round(average(skill) * 10) / 10) : '-'))),
       ),
       h(
         'dl',
         { class: 'forecast' },
         h('div', {}, h('dt', {}, 'Likely score'), h('dd', {}, chosen.length ? points(likelyWith(routine, chosen)) : '-')),
-        h('div', {}, h('dt', {}, 'Main group, same routine'), h('dd', {}, points(likelyWith(routine, app.state.students)))),
+        editing?.id !== MAIN && h('div', {}, h('dt', {}, 'Main group, same routine'), h('dd', {}, app.state.lineUp.length ? points(likelyWith(routine, dancersIn(app.state, app.state))) : '-')),
         h('div', {}, h('dt', {}, 'Size bonus'), h('dd', {}, chosen.length ? `×${sizeMultiplier(chosen.length)}` : '-')),
       ),
       h('p', {}, `${how}.`),
@@ -189,7 +238,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
               h('button', { class: 'primary', type: 'button', on: { click: () => remove(group) } }, 'Delete'),
             )
           : [
-              group && h('button', { class: 'quiet', type: 'button', 'data-key': 'group-delete', on: { click: () => ask(true) } }, 'Delete group'),
+              group && group.id !== MAIN && h('button', { class: 'quiet', type: 'button', 'data-key': 'group-delete', on: { click: () => ask(true) } }, 'Delete group'),
               h('button', { class: 'primary', type: 'submit' }, group ? 'Save changes' : 'Create group'),
             ],
       ],
@@ -202,40 +251,12 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
     deleting = false;
     members = new Set(group?.lineUp);
     title.textContent = group ? `Edit ${group.name}` : 'New group';
-    intro.textContent = 'Choose from your team. Everyone stays in the main group too, and can be in several groups.';
+    nameRow.hidden = group?.id === MAIN;
+    intro.textContent = `Up to ${MAX_IN_GROUP} dancers, who can be in other groups too.${group ? ' Anyone you untick stays in the studio.' : ''}`;
     nameBox.value = group?.name ?? suggestName(app.state);
     status.textContent = '';
-    refill(
-      list,
-      app.state.students.map((student) => {
-        const { name, look } = getProfile(student.id);
-        const box = h('input', {
-          type: 'checkbox',
-          checked: members.has(student.id),
-          on: {
-            change: () => {
-              if (box.checked) members.add(student.id);
-              else members.delete(student.id);
-              status.textContent = '';
-              drawTotals();
-            },
-          },
-        });
-        return h(
-          'li',
-          {},
-          h(
-            'label',
-            { class: 'member' },
-            h('span', { class: 'member-name' }, box, h('i', { class: 'swatch', style: `background:${look.top}` }), name),
-            SKILLS.map((skill) => {
-              const level = Math.floor(skillLevel(student.xp[skill]));
-              return h('span', { class: skill }, h('span', { class: 'sr-only' }, `${SKILL_NAMES[skill]} `), h('span', { class: 'level', style: `--level:${level / 20}` }, level));
-            }),
-          ),
-        );
-      }),
-    );
+    roster.showEveryone();
+    drawList();
     drawTotals();
     drawFoot();
     element.showModal();
@@ -246,5 +267,5 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
     }
   }
 
-  return { element, create: () => open(null), edit: (id: string) => open(app.state.groups.find((g) => g.id === id) ?? null) };
+  return { element, create: () => open(null), edit: (id: string) => open(allGroups(app.state).find((g) => g.id === id) ?? null) };
 }

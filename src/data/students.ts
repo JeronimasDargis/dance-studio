@@ -1,6 +1,6 @@
 import type { SkillXp } from '../core/types';
 
-export type HairStyle = 'bun' | 'crop' | 'ponytail' | 'curls' | 'bob' | 'plaits';
+export type HairStyle = 'bun' | 'crop' | 'ponytail' | 'curls' | 'bob' | 'plaits' | 'long' | 'afro';
 
 export interface StudentProfile {
   id: string;
@@ -16,6 +16,8 @@ export interface StudentProfile {
     shoes: string;
     /** Colour of a short skirt, if they wear one. */
     skirt?: string;
+    /** Colour of a headband, if they wear one. */
+    band?: string;
     /** Overall height, where 1 is average. */
     height: number;
   };
@@ -54,7 +56,7 @@ export const STUDENTS: readonly StudentProfile[] = [
   },
 ];
 
-/** People who might join. They all start as complete beginners. */
+/** People who might join, all complete beginners. Add to the end: saves count on the order. */
 const PEOPLE: readonly (readonly [name: string, note: string])[] = [
   ['Noor', 'Practises in the kitchen'],
   ['Callum', 'Two left feet, for now'],
@@ -79,6 +81,19 @@ const PEOPLE: readonly (readonly [name: string, note: string])[] = [
   ['Wren', 'Small steps, big plans'],
   ['Samir', 'Ironed their leggings'],
   ['Aoife', 'Signed up on a dare'],
+  ['Bruno', 'Claps on one and three'],
+  ['Farah', 'Never misses a rehearsal'],
+  ['Hugo', 'Big jumps, bigger landings'],
+  ['Imani', 'Has a playlist for everything'],
+  ['Keiko', 'Folds the towels just so'],
+  ['Otis', 'Naps between classes'],
+  ['Elena', 'Knows every musical by heart'],
+  ['Jasper', 'Says sorry to the floor'],
+  ['Chidi', 'Asks very good questions'],
+  ['Gwen', 'Stretches at the bus stop'],
+  ['Marek', 'Fixed the studio door'],
+  ['Nadia', 'Calm in a crisis'],
+  ['Leila', 'Taps their feet at dinner'],
 ];
 
 const LOOKS: readonly StudentProfile['look'][] = [
@@ -94,27 +109,51 @@ const LOOKS: readonly StudentProfile['look'][] = [
   { skin: '#9a6440', hair: '#241812', hairStyle: 'ponytail', top: '#c9a27a', legs: '#4b3326', shoes: '#c9a27a', height: 0.96 },
   { skin: '#f4d2b8', hair: '#f0d58c', hairStyle: 'bun', top: '#1d3f8f', legs: '#e6e2f2', shoes: '#1d3f8f', height: 1 },
   { skin: '#4d2e1e', hair: '#0f0c0b', hairStyle: 'plaits', top: '#9ee0c4', legs: '#2d5a55', shoes: '#9ee0c4', height: 1.04 },
+  { skin: '#e8bb95', hair: '#4a2c1a', hairStyle: 'long', top: '#2a2fd6', legs: '#c7cbe8', shoes: '#2a2fd6', height: 1.02 },
+  { skin: '#5f3a26', hair: '#120e0d', hairStyle: 'afro', top: '#ece23a', legs: '#3a3f52', shoes: '#ece23a', height: 1 },
+  { skin: '#f5d3bb', hair: '#a8492a', hairStyle: 'plaits', top: '#2c8a35', legs: '#e2d9c4', shoes: '#2c8a35', height: 0.96 },
+  { skin: '#a9714a', hair: '#1b1310', hairStyle: 'bob', top: '#e0249f', legs: '#2f2036', shoes: '#e0249f', band: '#ffffff', height: 0.98 },
+  { skin: '#f2c8a6', hair: '#d8b45c', hairStyle: 'crop', top: '#85879a', legs: '#2b2d38', shoes: '#f4f1e8', height: 1.06 },
+  { skin: '#7d4c31', hair: '#17110f', hairStyle: 'ponytail', top: '#20dcc4', legs: '#1c4a4a', shoes: '#20dcc4', band: '#20dcc4', height: 0.95 },
+  { skin: '#efc19a', hair: '#5b3420', hairStyle: 'curls', top: '#f03a2a', legs: '#33222a', shoes: '#e9e4dc', height: 1.04 },
+  { skin: '#c58b62', hair: '#231611', hairStyle: 'long', top: '#efe9a0', legs: '#6d5a2e', shoes: '#efe9a0', skirt: '#d8cf74', height: 0.97 },
+  { skin: '#51301f', hair: '#0e0b0a', hairStyle: 'crop', top: '#a012b8', legs: '#b9a7c4', shoes: '#a012b8', band: '#f2b632', height: 1.08 },
+  { skin: '#f7dcc6', hair: '#7d8590', hairStyle: 'bun', top: '#1f7fb0', legs: '#17344a', shoes: '#1f7fb0', height: 0.94 },
+  { skin: '#d59d75', hair: '#2a1912', hairStyle: 'afro', top: '#6a4320', legs: '#d9c7ac', shoes: '#6a4320', band: '#f07f2e', height: 1.03 },
+  { skin: '#f1c6a5', hair: '#c8402a', hairStyle: 'bob', top: '#b9a9f0', legs: '#3d3560', shoes: '#b9a9f0', height: 0.99 },
+  { skin: '#8a5636', hair: '#1c1310', hairStyle: 'long', top: '#3fd44a', legs: '#22402f', shoes: '#3fd44a', band: '#ffffff', height: 1.01 },
+  { skin: '#f6d8c0', hair: '#e9cf8a', hairStyle: 'plaits', top: '#6d1f4c', legs: '#cbb0bd', shoes: '#6d1f4c', skirt: '#9a3f72', height: 0.95 },
+  { skin: '#66402a', hair: '#151010', hairStyle: 'bob', top: '#ff8f7a', legs: '#4a2b33', shoes: '#ff8f7a', height: 1 },
+  { skin: '#ecbf98', hair: '#33363f', hairStyle: 'crop', top: '#7a7a24', legs: '#c8c3a0', shoes: '#e9e4dc', band: '#b0202e', height: 1.07 },
+  { skin: '#b77f58', hair: '#201410', hairStyle: 'bun', top: '#e98ad8', legs: '#57305a', shoes: '#e98ad8', skirt: '#f3b6e8', band: '#ffffff', height: 0.93 },
+  { skin: '#f3cbad', hair: '#6e3b1e', hairStyle: 'ponytail', top: '#4c5f86', legs: '#dfe3ec', shoes: '#4c5f86', band: '#e2506b', height: 1.05 },
+  { skin: '#744629', hair: '#18110e', hairStyle: 'curls', top: '#a8625f', legs: '#2e2328', shoes: '#a8625f', band: '#9ee0c4', height: 0.98 },
 ];
 
 const STARTERS = new Map(STUDENTS.map((s) => [s.id, s]));
-const met = new Map<number, StudentProfile>();
-const RECRUIT = /^recruit-(\d{1,6})$/;
+const met = new Map<string, StudentProfile>();
+const HIRED = /^(recruit|dancer)-(\d{1,6})$/;
+/** How many names and looks there were when hires were called "recruit". Those people keep the name and look they had. */
+const FIRST_LISTS = [23, 12] as const;
 
 /** The nth person to come looking for a place. The lists have different lengths, so names and looks pair up afresh each time round. */
-export function recruit(n: number): StudentProfile {
-  let profile = met.get(n);
+export const recruit = (n: number): StudentProfile => meet(`dancer-${n}`, n, PEOPLE.length, LOOKS.length);
+
+function meet(id: string, n: number, names: number, looks: number): StudentProfile {
+  let profile = met.get(id);
   if (!profile) {
-    const [name, note] = PEOPLE[n % PEOPLE.length];
-    profile = { id: `recruit-${n}`, name, note, startingXp: { turn: 0, leap: 0, jump: 0, timing: 0 }, look: LOOKS[n % LOOKS.length] };
-    met.set(n, profile);
+    const [name, note] = PEOPLE[n % names];
+    profile = { id, name, note, startingXp: { turn: 0, leap: 0, jump: 0, timing: 0 }, look: LOOKS[n % looks] };
+    met.set(id, profile);
   }
   return profile;
 }
 
 /** Finds anyone who is or could be on a team. The same person is always the same object. */
 export function findProfile(id: string): StudentProfile | undefined {
-  const number = RECRUIT.exec(id)?.[1];
-  return STARTERS.get(id) ?? (number === undefined ? undefined : recruit(Number(number)));
+  const [, kind, number] = HIRED.exec(id) ?? [];
+  if (kind === undefined) return STARTERS.get(id);
+  return kind === 'dancer' ? recruit(Number(number)) : meet(id, Number(number), ...FIRST_LISTS);
 }
 
 export function getProfile(id: string): StudentProfile {

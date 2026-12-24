@@ -5,7 +5,9 @@ import type { Student } from './types';
 /** How many sub-groups a studio can have beside its main group. */
 export const MAX_GROUPS = 3;
 export const MAX_GROUP_NAME = 20;
-/** The id of the main group: always the whole team. */
+/** The most dancers a group can have, and so the most there can ever be on stage. */
+export const MAX_IN_GROUP = 10;
+/** The id of the main group, which is always there. */
 export const MAIN = 'main';
 export const MAIN_NAME = 'Main group';
 
@@ -40,16 +42,24 @@ export function activeGroup(state: GameState): Group {
   return all.find((g) => g.id === state.active) ?? all[0]!;
 }
 
-/** The dancers in a group, in the order they joined the studio. Dice, scores and experience all follow this order. */
+/** The dancers in a group, in the order they joined the studio. Pass the state itself for the main group. Dice, scores and experience all follow this order. */
 export function dancersIn(state: GameState, group: Pick<GroupWork, 'lineUp'> = activeGroup(state)): Student[] {
   return state.students.filter((s) => group.lineUp.includes(s.id));
 }
 
 /** Changes the routine, music or line-up of the group being worked on, and of no other. */
 export function changeWork(state: GameState, change: Partial<GroupWork>): GameState {
-  const { id } = activeGroup(state);
-  return id === MAIN ? { ...state, ...change } : { ...state, groups: state.groups.map((g) => (g.id === id ? { ...g, ...change } : g)) };
+  return changeGroup(state, activeGroup(state).id, change);
 }
+
+function changeGroup(state: GameState, id: string, change: Partial<Group>): GameState {
+  if (id !== MAIN) return { ...state, groups: state.groups.map((g) => (g.id === id ? { ...g, ...change } : g)) };
+  const { id: _, name, ...work } = change;
+  return { ...state, ...work };
+}
+
+/** The groups a dancer is in, the main one first. */
+export const groupsOf = (state: GameState, dancer: string): Group[] => allGroups(state).filter((g) => g.lineUp.includes(dancer));
 
 /** Chooses the group to work on. Unchanged if there is no such group. */
 export function chooseGroup(state: GameState, id: string): GameState {
@@ -75,10 +85,12 @@ function placesFor(state: GameState, members: readonly string[], before: readonl
   return [...before.filter((id) => team.includes(id)), ...team.filter((id) => !before.includes(id))];
 }
 
-/** Makes a sub-group and turns to it. It starts with the main group's routine. Unchanged with a bad name, nobody in it, or no room for another. */
+const fits = (lineUp: readonly string[]) => lineUp.length > 0 && lineUp.length <= MAX_IN_GROUP;
+
+/** Makes a sub-group and turns to it. It starts with the main group's routine. Unchanged with a bad name, nobody in it, too many in it, or no room for another group. */
 export function createGroup(state: GameState, typed: string, members: readonly string[]): GameState {
   const lineUp = placesFor(state, members);
-  if (state.groups.length >= MAX_GROUPS || nameProblem(state, typed) || !lineUp.length) return state;
+  if (state.groups.length >= MAX_GROUPS || nameProblem(state, typed) || !fits(lineUp)) return state;
   let n = 1;
   while (state.groups.some((g) => g.id === `group-${n}`)) n++;
   const { routine, ending, track, routineName } = state;
@@ -86,13 +98,12 @@ export function createGroup(state: GameState, typed: string, members: readonly s
   return { ...state, groups: [...state.groups, group], active: group.id };
 }
 
-/** Changes a sub-group's name and who is in it. Unchanged with a bad name or nobody in it. */
+/** Changes who is in a group, and a sub-group's name. Nobody leaves the studio. The main group keeps its name. Unchanged with a bad name, nobody in it or too many. */
 export function editGroup(state: GameState, id: string, typed: string, members: readonly string[]): GameState {
-  const group = state.groups.find((g) => g.id === id);
-  if (!group || nameProblem(state, typed, id)) return state;
+  const group = allGroups(state).find((g) => g.id === id);
+  if (!group || (id !== MAIN && nameProblem(state, typed, id))) return state;
   const lineUp = placesFor(state, members, group.lineUp);
-  if (!lineUp.length) return state;
-  return { ...state, groups: state.groups.map((g) => (g === group ? { ...g, name: cleanName(typed, MAX_GROUP_NAME), lineUp } : g)) };
+  return fits(lineUp) ? changeGroup(state, id, { name: cleanName(typed, MAX_GROUP_NAME), lineUp }) : state;
 }
 
 /** Deletes a sub-group. Its dancers stay in the studio, and the main group takes its place on the floor. */

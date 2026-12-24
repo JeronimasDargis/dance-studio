@@ -1,6 +1,6 @@
 import {
   BufferGeometry, CapsuleGeometry, CylinderGeometry, Float32BufferAttribute, Group, LatheGeometry, Mesh, MeshStandardMaterial,
-  Skeleton as SkinSkeleton, SkinnedMesh, SphereGeometry, Uint16BufferAttribute, Vector2, type Material, type Object3D,
+  Skeleton as SkinSkeleton, SkinnedMesh, SphereGeometry, TorusGeometry, Uint16BufferAttribute, Vector2, type Material, type Object3D,
 } from 'three';
 import { BODY } from '../dance/body';
 import type { Placement } from '../dance/director';
@@ -104,6 +104,10 @@ export class Figure {
     const ink = cloth('#20161a');
     for (const side of [1, -1]) add(s.neck, new SphereGeometry(0.0125, 10, 8), ink, [side * 0.038, 0.125, 0.098]);
     this.addHair(hair);
+    if (look.band) {
+      const band = add(s.neck, new TorusGeometry(0.111, 0.0085, 10, 40), cloth(look.band), [0, 0.172, -0.004], [0.93, 1, 2.2], 0, Math.PI / 2 - 0.32);
+      band.receiveShadow = false;
+    }
 
     s.arms.forEach((arm) => {
       add(arm.shoulder, new SphereGeometry(0.047, 18, 14), top, [0, -0.004, 0]);
@@ -168,6 +172,14 @@ export class Figure {
         for (const side of [1, -1]) {
           [0.085, 0.045, 0.005, -0.03].forEach((y, i) => add(neck, new SphereGeometry(0.027 - i * 0.003, 12, 10), hair, [side * (0.105 + i * 0.004), y, -0.035]));
         }
+        break;
+      case 'long':
+        // Straight down the back, past the shoulders.
+        for (const side of [1, -1]) add(neck, new CapsuleGeometry(0.028, 0.1, 6, 12), hair, [side * 0.1, 0.08, -0.03], [0.6, 1, 1.3]);
+        add(neck, new CapsuleGeometry(0.052, 0.2, 8, 16), hair, [0, 0.01, -0.095], [1.75, 1, 0.65]);
+        break;
+      case 'afro':
+        add(neck, new SphereGeometry(0.158, 28, 20), hair, [0, 0.175, -0.052], [1.04, 1, 0.92]);
         break;
       case 'crop':
         add(neck, new SphereGeometry(0.06, 16, 12), hair, [0.015, 0.215, 0.045], [1.25, 0.6, 1]);

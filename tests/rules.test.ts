@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import oldSave from './fixtures/save-v1.json?raw';
 import secondSave from './fixtures/save-v2.json?raw';
 import { createRng, mixSeed } from '../src/core/rng';
-import { activeGroup, allGroups, changeWork, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, MAIN, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, suggestName } from '../src/core/groups';
+import { activeGroup, allGroups, changeWork, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, groupsOf, MAIN, MAX_GROUP_NAME, MAX_GROUPS, MAX_IN_GROUP, nameProblem, suggestName } from '../src/core/groups';
 import { cleanName, MAX_NAME } from '../src/core/names';
 import { deleteRoutine, findSaved, hasUnsavedWork, isChanged, loadRoutine, renameRoutine, saveRoutine } from '../src/core/savedRoutines';
 import { expectedTimingShare, MAX_TIMING_CHANGE, ON_BEAT, rollTiming, timingGrade, timingShare, timingSpread, WORST_TIMING } from '../src/core/timing';
@@ -16,7 +16,7 @@ import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types'
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
 import { findProfile, recruit, STUDENTS } from '../src/data/students';
-import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, swapPlaces, profiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
+import { dismiss, hire, hireCost, mainHasRoom, MAX_STUDIO, nextRecruit, swapPlaces, profiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
 
@@ -431,13 +431,13 @@ describe('the team', () => {
     expect(newGame(1).students.map((s) => s.id)).toEqual(['amara', 'felix', 'mei', 'rowan']);
   });
 
-  it('hires a beginner for the stated price, and stops at ten or when the money runs out', () => {
+  it('hires a beginner for the stated price, and stops when the studio is full or when the money runs out', () => {
     const after = hire(rich);
     expect(after.money).toBe(rich.money - hireCost(4));
     expect(after.students).toHaveLength(5);
     expect(after.students[4]).toEqual({ id: nextRecruit(rich).id, xp: { turn: 0, leap: 0, jump: 0, timing: 0 } });
     expect(after.students.slice(0, 4)).toEqual(rich.students);
-    expect(fill().students).toHaveLength(MAX_TEAM);
+    expect(fill().students).toHaveLength(MAX_STUDIO);
     const short = { ...rich, money: hireCost(4) - 1 };
     expect(hire(short)).toBe(short);
     expect(hire({ ...rich, money: hireCost(4) }).money).toBe(0);
@@ -445,7 +445,7 @@ describe('the team', () => {
 
   it('lets a dancer go for good, with no refund, but never the last', () => {
     const s = dismiss(fill(), 'mei');
-    expect(s.students).toHaveLength(9);
+    expect(s.students).toHaveLength(MAX_STUDIO - 1);
     expect(s.students.some((d) => d.id === 'mei')).toBe(false);
     expect(s.money).toBe(fill().money);
     expect(dismiss(s, 'mei')).toBe(s);
@@ -459,7 +459,7 @@ describe('the team', () => {
     const seen = new Set<string>(STUDENTS.map((s) => s.id));
     let s = rich;
     for (let i = 0; i < 400; i++) {
-      if (s.students.length < MAX_TEAM && rng() < 0.6) {
+      if (s.students.length < MAX_STUDIO && rng() < 0.7) {
         s = hire({ ...s, money: 1e6 });
         const { id } = s.students.at(-1)!;
         expect(seen.has(id)).toBe(false);
@@ -471,13 +471,36 @@ describe('the team', () => {
     }
   });
 
+  it('gives a full studio people who can be told apart', () => {
+    const luminance = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const lab = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => luminance(parseInt(hex.slice(i, i + 2), 16) / 255));
+      const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+      const [x, y, z] = [f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), f(0.2126 * r + 0.7152 * g + 0.0722 * b), f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)];
+      return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    };
+    const team = profiles(fill().students);
+    team.forEach((a, i) => {
+      for (const b of team.slice(0, i)) {
+        const [p, q] = [lab(a.look.top), lab(b.look.top)];
+        // About 2 is the least anyone can see. Closer than 25, their hair must differ too.
+        const apart = Math.hypot(...p.map((v, k) => v - q[k]));
+        expect(apart, `${a.name} and ${b.name}`).toBeGreaterThan(18);
+        if (apart < 25) expect(a.look.hairStyle, `${a.name} and ${b.name}`).not.toBe(b.look.hairStyle);
+      }
+    });
+  });
+
   it('finds the same person from their id, and nobody from a made-up one', () => {
-    expect(findProfile('recruit-7')).toBe(recruit(7));
+    expect(findProfile('dancer-7')).toBe(recruit(7));
+    // Anyone hired before the lists grew keeps the name and look they had.
+    expect(findProfile('recruit-25')).toMatchObject({ name: 'Ines', look: findProfile('recruit-1')!.look });
+    expect(findProfile('recruit-3')!.name).toBe('Kofi');
     for (const id of ['recruit-', 'recruit--1', 'recruit-1.5', 'nobody', 'undefined']) expect(findProfile(id)).toBeUndefined();
   });
 
-  it('performs with everyone, and teaches everyone', () => {
-    for (const team of [dismiss(dismiss(dismiss(rich, 'mei'), 'amara'), 'felix'), hire(rich), fill()]) {
+  it('performs with the whole main group, and teaches all of it', () => {
+    for (const team of [dismiss(dismiss(dismiss(rich, 'mei'), 'amara'), 'felix'), hire(rich), hire(hire(hire(rich)))]) {
       const result = judgePerformance(['saute', 'grapevine'].map(getMove), team.students, 4);
       for (const m of result.moves) expect([m.outcomes, m.timing, m.points].map((list) => list.length)).toEqual([0, 0, 0].map(() => team.students.length));
       expect(result.endingTiming).toHaveLength(team.students.length);
@@ -495,7 +518,13 @@ describe('the team', () => {
     const damaged = read({ students: [{ id: 'mei', xp }, { id: 'mei', xp }, { id: 'ghost', xp }, { id: 'recruit-2' }, 4] });
     expect(damaged.students).toEqual([{ id: 'mei', xp }, { id: 'recruit-2', xp: { turn: 0, leap: 0, jump: 0, timing: 0 } }]);
     expect(read({ students: [] }).students).toEqual(newGame(1).students);
-    expect(read({ students: Array.from({ length: 30 }, (_, i) => ({ id: `recruit-${i}`, xp })) }).students).toHaveLength(MAX_TEAM);
+    // More than the limit: nobody is lost, only ten are in the main group, and hiring waits until there is room.
+    const crowd = read({ money: 1e6, students: Array.from({ length: 30 }, (_, i) => ({ id: `recruit-${i}`, xp })) });
+    expect(crowd.students).toHaveLength(30);
+    expect(crowd.lineUp).toHaveLength(MAX_IN_GROUP);
+    expect(hire(crowd)).toBe(crowd);
+    const smaller = crowd.students.slice(0, 31 - MAX_STUDIO).reduce((c, d) => dismiss(c, d.id), crowd);
+    expect(hire(smaller).students).toHaveLength(MAX_STUDIO);
   });
 });
 
@@ -514,15 +543,15 @@ describe('the line-up', () => {
   it('gives a hire the place that opens up, and closes up in order when someone leaves', () => {
     const swapped = swapPlaces(rich, 0, 3);
     const five = hire(swapped);
-    expect(five.lineUp).toEqual(['rowan', 'felix', 'mei', 'amara', 'recruit-0']);
+    expect(five.lineUp).toEqual(['rowan', 'felix', 'mei', 'amara', 'dancer-0']);
     const moved = swapPlaces(five, 1, 4);
-    expect(dismiss(moved, 'mei').lineUp).toEqual(['rowan', 'recruit-0', 'amara', 'felix']);
+    expect(dismiss(moved, 'mei').lineUp).toEqual(['rowan', 'dancer-0', 'amara', 'felix']);
     expect(dismiss(moved, 'nobody')).toBe(moved);
   });
 
   it('never changes what happens to anyone, or what it is worth', () => {
     let state = rich;
-    while (state.students.length < MAX_TEAM) state = hire(state);
+    while (mainHasRoom(state)) state = hire(state);
     const moved = swapPlaces(swapPlaces(swapPlaces(state, 0, 9), 3, 4), 1, 8);
     expect(moved.students).toBe(state.students);
     expect(judgePerformance(routine, moved.students, 5)).toEqual(judgePerformance(routine, state.students, 5));
@@ -533,7 +562,7 @@ describe('the line-up', () => {
     expect(b.state.lineUp).toEqual(moved.lineUp);
   });
 
-  it('always has everyone in it once, through any amount of swapping, hiring and leaving', () => {
+  it('never has anyone in it twice, or anyone who has left, through any amount of swapping, hiring and leaving', () => {
     const rng = createRng(8);
     const pick = (n: number) => Math.floor(rng() * n);
     let s = rich;
@@ -541,7 +570,9 @@ describe('the line-up', () => {
       const size = s.students.length;
       const roll = rng();
       s = roll < 0.6 ? swapPlaces(s, pick(size), pick(size)) : roll < 0.82 ? hire({ ...s, money: 1e6 }) : dismiss(s, s.students[pick(size)].id);
-      expect([...s.lineUp].sort()).toEqual(s.students.map((d) => d.id).sort());
+      expect(new Set(s.lineUp).size).toBe(s.lineUp.length);
+      expect(s.lineUp.every((id) => s.students.some((d) => d.id === id))).toBe(true);
+      expect(s.lineUp.length).toBeLessThanOrEqual(MAX_IN_GROUP);
     }
     expect(read(JSON.parse(serialise(s))).lineUp).toEqual(s.lineUp);
   });
@@ -550,7 +581,7 @@ describe('the line-up', () => {
     for (const text of [oldSave, secondSave]) expect(parseSave(text, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!.lineUp).toEqual(['amara', 'felix', 'mei', 'rowan']);
     const students = ['mei', 'recruit-3', 'felix'].map((id) => ({ id }));
     expect(read({ students }).lineUp).toEqual(['mei', 'recruit-3', 'felix']);
-    expect(read({ students, lineUp: ['felix', 'ghost', 'felix', 7, 'mei'] }).lineUp).toEqual(['felix', 'mei', 'recruit-3']);
+    expect(read({ students, lineUp: ['felix', 'ghost', 'felix', 7, 'mei'] }).lineUp).toEqual(['felix', 'mei']);
     expect(read({ students, lineUp: 'felix' }).lineUp).toEqual(['mei', 'recruit-3', 'felix']);
   });
 });
@@ -593,7 +624,7 @@ describe('groups', () => {
     expect(activeGroup(editGroup(edited, 'group-1', 'flyers', ['felix'])).lineUp).toEqual(['felix']);
     expect(editGroup(two, 'group-1', 'Leapers', [])).toBe(two);
     expect(editGroup(two, 'group-1', 'Main group', ['mei'])).toBe(two);
-    expect(editGroup(two, MAIN, 'Mine', ['mei'])).toBe(two);
+    expect(activeGroup(chooseGroup(editGroup(two, MAIN, 'Mine', ['mei']), MAIN))).toMatchObject({ name: 'Main group', lineUp: ['mei'] });
     expect(nameProblem(two, 'Leapers', 'group-1')).toBeNull();
   });
 
@@ -645,18 +676,52 @@ describe('groups', () => {
     expect(settleCompetition(back, COMPETITIONS[0], result).state.students).toEqual(settleCompetition(rich, COMPETITIONS[0], result).state.students);
   });
 
-  it('puts a hire in the main group only, and takes a leaver out of every group', () => {
+  it('puts a hire in the main group while it has room, and takes a leaver out of every group', () => {
     const five = hire(two);
     expect(five.lineUp).toHaveLength(5);
     expect(activeGroup(five).lineUp).toEqual(['felix', 'rowan']);
     const more = createGroup(five, 'Solo', ['felix']);
     const left = dismiss(more, 'felix');
-    expect(allGroups(left).map((g) => g.lineUp)).toEqual([['amara', 'mei', 'rowan', 'recruit-0'], ['rowan'], []]);
+    expect(allGroups(left).map((g) => g.lineUp)).toEqual([['amara', 'mei', 'rowan', 'dancer-0'], ['rowan'], []]);
     // The empty one keeps its name and routine until someone new is put in it.
     expect(activeGroup(left)).toMatchObject({ name: 'Solo', routine: rich.routine });
     expect(dancersIn(left)).toEqual([]);
     expect(reread(left)).toEqual(left);
     expect(activeGroup(editGroup(left, 'group-2', 'Solo', ['mei'])).lineUp).toEqual(['mei']);
+  });
+
+  it('keeps the main group at ten, and hires beyond it into no group', () => {
+    let s = rich;
+    while (mainHasRoom(s)) s = hire(s);
+    const ten = s.lineUp;
+    const eleven = hire(s);
+    const { id } = eleven.students.at(-1)!;
+    expect(eleven.students).toHaveLength(11);
+    expect(eleven.lineUp).toBe(ten);
+    expect(groupsOf(eleven, id)).toEqual([]);
+    expect(dancersIn(eleven)).toHaveLength(MAX_IN_GROUP);
+    // No room until someone comes out, and coming out of a group is not leaving the studio.
+    expect(editGroup(eleven, MAIN, '', [...ten, id])).toBe(eleven);
+    expect(createGroup(eleven, 'Crowd', [...ten, id])).toBe(eleven);
+    const placed = editGroup(eleven, MAIN, '', [...ten.slice(1), id]);
+    expect(placed.lineUp).toEqual([...ten.slice(1), id]);
+    expect(placed.students).toBe(eleven.students);
+    expect(groupsOf(placed, ten[0])).toEqual([]);
+    expect(reread(placed)).toEqual(placed);
+    // Only those who danced learn from it, and the rest wait where they are.
+    const { state } = settleCompetition(placed, COMPETITIONS[0], judgePerformance(routine, dancersIn(placed), 5));
+    expect(state.students.filter((d, i) => d !== placed.students[i])).toHaveLength(MAX_IN_GROUP);
+    expect(state.students[0]).toBe(placed.students[0]);
+    // The hire's forecast is about the main group alone.
+    expect(withNext(dismiss(placed, id))).toHaveLength(MAX_IN_GROUP);
+  });
+
+  it('can lose everyone from the main group and still go on', () => {
+    const alone = editGroup(rich, MAIN, '', ['mei']);
+    const empty = dismiss(alone, 'mei');
+    expect([empty.lineUp, empty.students.length]).toEqual([[], 3]);
+    expect(reread(empty)).toEqual(empty);
+    expect(hire(empty).lineUp).toHaveLength(1);
   });
 
   it('deletes a group without losing a dancer', () => {
@@ -691,7 +756,7 @@ describe('groups', () => {
     let s = rich;
     for (let i = 0; i < 600; i++) {
       const some = s.students.filter(() => rng() < 0.5).map((d) => d.id);
-      const group = s.groups[pick(3)]?.id ?? 'none';
+      const group = allGroups(s)[pick(4)]?.id ?? 'none';
       const act = pick(7);
       if (act === 0) s = hire({ ...s, money: 1e6 });
       else if (act === 1) s = dismiss(s, s.students[pick(s.students.length)].id);
@@ -701,8 +766,7 @@ describe('groups', () => {
       else if (act === 5) s = chooseGroup(s, allGroups(s)[pick(4)]?.id ?? MAIN);
       else s = swapPlaces(s, pick(4), pick(4));
       const team = s.students.map((d) => d.id);
-      expect([...s.lineUp].sort()).toEqual([...team].sort());
-      for (const g of s.groups) expect([new Set(g.lineUp).size, g.lineUp.every((id) => team.includes(id))]).toEqual([g.lineUp.length, true]);
+      for (const g of allGroups(s)) expect([new Set(g.lineUp).size, g.lineUp.every((id) => team.includes(id)), g.lineUp.length <= MAX_IN_GROUP]).toEqual([g.lineUp.length, true, true]);
       expect(s.groups.length).toBeLessThanOrEqual(MAX_GROUPS);
       expect(whoStandsWhere(s)).not.toContain(-1);
     }
@@ -727,7 +791,7 @@ describe('team size and the score', () => {
   });
 
   it('adds up, whatever the size of the team', () => {
-    for (let size = 1; size <= MAX_TEAM; size++) {
+    for (let size = 1; size <= MAX_IN_GROUP; size++) {
       const result = judgePerformance(routine, of(...Array(size).fill(8)), size);
       expect(result.score).toBe(result.moves.reduce((sum, m) => sum + m.total, 0));
       const dancers = result.moves.flatMap((m) => m.points).reduce((a, b) => a + b, 0) / size;
@@ -738,17 +802,17 @@ describe('team size and the score', () => {
   });
 
   it('gives a bigger bonus to a bigger team, but less than its share', () => {
-    for (let size = 2; size <= MAX_TEAM; size++) expect(sizeMultiplier(size)).toBeGreaterThan(sizeMultiplier(size - 1));
-    for (let size = 5; size <= MAX_TEAM; size++) expect(teamScore(100 * size, size)).toBeLessThan(100 * size);
+    for (let size = 2; size <= MAX_IN_GROUP; size++) expect(sizeMultiplier(size)).toBeGreaterThan(sizeMultiplier(size - 1));
+    for (let size = 5; size <= MAX_IN_GROUP; size++) expect(teamScore(100 * size, size)).toBeLessThan(100 * size);
   });
 
   it('drops when a beginner joins and rises once they catch up', () => {
     const fresh = newGame(1);
     expect(likelyScore(best(fresh.students), withNext(fresh))).toBeLessThan(likely(fresh.students));
-    for (let size = 4; size < MAX_TEAM; size++) {
+    for (let size = 4; size < MAX_IN_GROUP; size++) {
       // Below level 4 a beginner is nearly as good as the rest, so there is little to lose.
       for (const level of [4, 6, 10, 15, 20]) {
-        const state = { ...fresh, students: of(...Array(size).fill(level)) };
+        const state = { ...fresh, lineUp: Array.from({ length: size }, (_, i) => `s${i}`), students: of(...Array(size).fill(level)) };
         expect(likely(withNext(state))).toBeLessThan(likely(state.students));
         expect(likely(withNextTrained(state))).toBeGreaterThan(likely(state.students));
       }
@@ -767,7 +831,8 @@ describe('team size and the score', () => {
   });
 
   it('charges more for each hire, and never pays for letting someone go', () => {
-    for (let size = 2; size < MAX_TEAM; size++) expect(hireCost(size)).toBeGreaterThan(hireCost(size - 1));
+    for (let size = 2; size < MAX_STUDIO; size++) expect(hireCost(size)).toBeGreaterThan(hireCost(size - 1));
+    expect([4, 5, 6, 7, 8, 9].map(hireCost)).toEqual([160, 200, 240, 280, 320, 360]);
     const state = { ...newGame(1), money: 5000 };
     const again = hire(dismiss(state, 'mei'));
     expect(again.students).toHaveLength(4);

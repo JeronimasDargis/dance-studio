@@ -97,16 +97,26 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .group-dialog h2 { overflow-wrap: anywhere; }
 .group-name { display: flex; align-items: center; gap: 0.7rem; font-weight: 600; }
 .group-intro { margin: 0.4rem 0; color: var(--soft); font-size: 0.92rem; }
-.member { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 3.4rem); align-items: center; gap: 0.3rem; padding: 0.2rem 0.5rem; }
+.member { --skill: 3.4rem; display: grid; grid-template-columns: 1.2rem 1.8rem minmax(0, 1fr) repeat(4, var(--skill)); align-items: center; gap: 0 0.4rem; padding: 0.2rem 0.5rem; }
+.member > :first-child { grid-column: span 3; }
 .member > span:not(:first-child) { text-align: center; }
 .member.heads { font-size: 0.85rem; font-weight: 600; color: var(--tone, var(--soft)); }
 .member.heads span { color: var(--tone, var(--soft)); }
-/* Ten dancers scroll here, so the averages and the likely score stay in view. */
+/* The dancers scroll here, so the averages and the likely score stay in view. */
 .members { flex: 1 1 auto; min-height: 6.5rem; overflow-y: auto; border-block: 1px solid var(--line); }
-.members .member { min-height: 2.35rem; cursor: pointer; }
+.members .member { min-height: 2.75rem; cursor: pointer; }
 .members li:nth-child(even) { background: #f5f7fa; }
 .members .member:hover { background: var(--wall); }
-.member-name { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+.member .member-name { display: contents; font-weight: 600; }
+.members input, .members .portrait, .members .member > span:not(:first-child) { grid-row: 1 / span 2; }
+.members .member > span:not(:first-child) { grid-column: auto; }
+.member .group-tags { grid-area: 2 / 3; }
+.member-who { grid-area: 1 / 3; line-height: 1.3; }
+.member-name .portrait { flex: none; width: 1.8rem; height: 1.9rem; }
+.student h2 .portrait, .joining h2 .portrait { flex: none; width: 2.1rem; height: 2.2rem; }
+.group-dialog .roster-tools { flex-wrap: nowrap; margin: 0.2rem 0 0.4rem; }
+.roster-tools label { min-width: 0; }
+.roster-tools label span { flex: none; }
 .saved .member-name input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--velvet); }
 .level { display: inline-block; min-width: 2.5rem; padding: 0.05rem 0.3rem; border-radius: 6px; font-weight: 700; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--tone) calc(var(--level) * 55%), #fff); }
 .average { padding-block: 0.45rem 0.3rem; }
@@ -117,7 +127,17 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .group-foot .question { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nobody:not(:empty) { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.8rem; padding: 1rem; text-align: center; }
 .nobody p { max-width: 26rem; padding: 0.7rem 1rem; border-radius: 10px; background: var(--panel); font-weight: 500; }
-.in-groups { font-size: 0.88rem; font-weight: 600; color: var(--velvet-deep); overflow-wrap: anywhere; }
+.group-tags { display: flex; flex-wrap: wrap; gap: 0.2rem; font-size: 0.78rem; font-weight: 600; letter-spacing: 0; line-height: 1.3; }
+.group-tag { padding: 0 0.4rem; border-radius: 5px; background: #e3e8f0; color: var(--ink); overflow-wrap: anywhere; }
+.group-tag.none { background: #ffe08a; }
+.roster-tools { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.roster-tools label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding: 0.45rem 0.6rem; border: 1.5px solid #8490a8; border-radius: 8px; background: #fff; text-overflow: ellipsis; }
+.keys-hint { height: 1.5rem; margin: 0.1rem 0 0.3rem; font-size: 0.88rem; color: var(--soft); opacity: 0; }
+.keys-hint:has(+ .students :focus-visible), .roster-tools:has(:focus-visible) + .keys-hint { opacity: 1; }
+.nobody-here { padding: 1rem 0.5rem; color: var(--soft); }
+.instead { padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.leaving .instead { margin-bottom: 0; }
 .whose { padding: 0.1rem 0.6rem; border-radius: 6px; background: var(--velvet); font-weight: 700; }
 .venue-enter .entering { overflow-wrap: anywhere; margin: 0 0 0.3rem; color: var(--ink); font-weight: 600; }
 
@@ -144,6 +164,7 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .name-tag { position: absolute; left: 0; top: 0; padding: 0.1rem 0.6rem; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; font-size: 0.9rem; }
 .studio-body { padding: 1.25rem 1.5rem 2rem; max-width: 1320px; margin: 0 auto; }
 .students { display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 1rem; }
+.students:has(.leaving) { align-items: start; }
 .student { background: var(--panel); border-radius: 12px; padding: 0.9rem 1rem 1rem; }
 .student-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .student-head .quiet { padding: 0.3rem 0.4rem; margin-right: -0.4rem; font-size: 0.88rem; }
@@ -159,7 +180,6 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .primary[aria-disabled='true'] { background: #dfe4ec; color: #667085; }
 .names.many .name-tag { font-size: 0.8rem; padding-inline: 0.4rem; }
 .student h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; }
-.swatch { flex: none; width: 0.85rem; height: 0.85rem; border-radius: 50%; box-shadow: 0 0 0 1px rgb(20 28 46 / 0.25); }
 .student-note { color: var(--soft); font-size: 0.92rem; margin-bottom: 0.6rem; }
 .skill { display: grid; grid-template-columns: 3.7rem 1.7rem 1fr auto; align-items: center; gap: 0.5rem; padding-top: 0.45rem; }
 .skill-name { font-weight: 600; color: var(--tone); }
@@ -493,7 +513,15 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .group-choices { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
   .group-choice { padding-inline: 0.6rem; overflow-wrap: anywhere; }
   .group-dialog form { padding: 0.8rem; }
-  .member { grid-template-columns: minmax(0, 1fr) repeat(4, 2.9rem); padding-inline: 0.2rem; }
+  .saved.group-dialog { max-height: calc(100dvh - 1.5rem); }
+  .member { --skill: 2.8rem; column-gap: 0.35rem; padding-inline: 0.2rem; }
+  .members .member > span:not(:first-child) { grid-row: 1; }
+  .member .group-tags { grid-column: 3 / -1; }
+  .average > b { font-size: 0.92rem; }
+  .group-dialog .forecast { display: grid; grid-template-columns: repeat(3, auto); align-items: end; }
+  .roster-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .roster-tools label { flex-direction: column; align-items: stretch; gap: 0.1rem; font-size: 0.88rem; }
+  .roster-tools select { font-size: 1rem; }
   .show-title { left: 1rem; max-width: 55%; }
   .score { right: 1rem; }
   .score-number { font-size: 2.4rem; }

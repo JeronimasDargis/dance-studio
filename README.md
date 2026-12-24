@@ -1,6 +1,6 @@
 # Dance Studio
 
-A browser game. You own a dance studio that opens with four students and can grow to ten. Split off smaller groups to compete on their own, choose who stands where, put moves in order to make a routine, pick a pose to finish on, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
+A browser game. You own a dance studio that opens with four students and can grow to fifteen. Sort them into groups of up to ten that compete on their own, choose who stands where, put moves in order to make a routine, pick a pose to finish on, watch the group dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
 
 Everything runs in the browser. There is no server, and progress is saved in the browser's local storage.
 
@@ -21,7 +21,7 @@ Then open the address it prints, usually http://localhost:5173.
 | `npm run typecheck` | Type check |
 | `npm run build` | Type check, then build into `dist/` |
 | `npm run preview` | Serve the built game |
-| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game`, `-- stuck`, `-- steps`, `-- team` or `-- groups` for one part |
+| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game`, `-- stuck`, `-- steps`, `-- team`, `-- groups` or `-- studio` for one part |
 
 ## How scoring works
 
@@ -32,7 +32,7 @@ The rules are pure functions in `src/core`, with a seeded random source, so the 
 3. **Mistakes.** Each dancer rolls separately for each move. A move is comfortable at skill level `2 × difficulty`. At that level a dancer has about a 78% chance of a clean go. Below it the chance drops quickly and falls become likelier. No one is ever better than 98%.
 4. **What a mistake costs.** A wobble keeps 70% of the points, a stumble 35%, a fall nothing.
 5. **Timing.** Each dancer also rolls for how early or late they are on each move. A beginner can be up to half a beat out, a level 20 dancer about a hundredth of a second. Within a tenth of a beat costs nothing; half a beat out costs 40% of the move's points. Timing has its own dice, so the roll never decides who wobbles or falls.
-6. **Team size.** The score is the average dancer's points times a size bonus (see below). Only the group that performs counts. Four dancers is exactly ×4, the sum of their points.
+6. **Group size.** The score is the average dancer's points times a size bonus (see below). Only the group that performs counts. Four dancers is exactly ×4, the sum of their points.
 7. **Medals.** The score is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
 
 Only medals pay. Without one a team earns no money, but everyone still gains experience, and the first competition is free to enter, so no studio can get stuck.
@@ -43,44 +43,51 @@ Rehearsals are free, cost nothing and earn nothing. They use different dice from
 
 To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
 
-### Team size and hiring
+### Group size and hiring
 
 | Dancers | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Size bonus | ×2.8 | ×3.1 | ×3.45 | ×4 | ×4.17 | ×4.37 | ×4.56 | ×4.74 | ×4.91 | ×5.06 |
-| Next hire | £40 | £80 | £120 | £160 | £200 | £240 | £280 | £320 | £360 | full |
+
+The size is that of the group that performs, never of the whole studio.
 
 Above four, the bonus grows more slowly than the team, so a beginner pulls the score down until they are nearly as good as the rest. A team that has hardly trained and dances the easiest moves is the exception, because a beginner is nearly as good as they are. Below four the bonus falls quickly, so losing the weakest dancer costs points unless they have been left far behind. It stays high enough for one beginner to win the first medal, so nobody gets stuck.
 
-A hire costs £40 for each dancer already there. The price looks only at the size of the whole team, so letting someone go and hiring again always loses money and skill.
+A hire costs £40 for each dancer already in the studio, so the fifth costs £160, the tenth £360 and the fifteenth £560. Going from four to ten costs £1,560 in all, and from ten to fifteen another £2,400, against about £16,000 in prizes on the way to winning the final. The price looks only at the size of the studio, so letting someone go and hiring again always loses money and skill.
 
 A player who trains wins the final after about 30 competitions with four dancers, and 30 to 34 if they grow to seven or ten, depending on when they start hiring. Growing costs points in the middle of the game and gives a higher top score at the end. `npm run balance -- team` prints the figures.
 
+A studio of fifteen also takes 30 or 31 if the money for classes goes to the ten who compete. Sharing classes evenly between all fifteen takes about 38, because only ten perform at a time and only they earn experience. `npm run balance -- studio` prints the figures.
+
 ## The team
 
-A studio opens with four dancers. It can hire up to ten, each a complete beginner who costs more than the last, and let any but the last one go. Leaving is for good: no refund, and the same person never comes back.
+A studio opens with four dancers. It can employ up to fifteen, each hire a complete beginner who costs more than the last, and let any but the last one go. Leaving is for good: no refund, and the same person never comes back.
 
-`src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a colour with the team. `src/dance/formation.ts` says where each team size stands: two rows up to six dancers and three from seven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
+The limit is one setting, `MAX_STUDIO` in `src/core/team.ts`. A save with more dancers than the limit keeps them all and cannot hire until it is below it. If you raise it, check that `src/data/students.ts` still has enough names and looks.
+
+`src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a colour with the studio. `src/dance/formation.ts` says where each group size stands: two rows up to six dancers and three from seven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
 
 ### Groups
 
-The main group is always the whole team. Beside it the player can make up to three sub-groups from the same dancers, each with a name and one to ten people. Someone can be in several. Groups cost nothing, and deleting one never removes a dancer.
+There is always a main group, and beside it the player can make up to three sub-groups. Each holds up to ten dancers, chosen from anyone in the studio. Someone can be in several groups or in none. The main group cannot be renamed or deleted. Groups cost nothing, and taking someone out of a group, or deleting it, never removes them from the studio. Only Let go does that.
 
 Every group has its own current routine, ending, music and line-up. A new sub-group starts with a copy of the main group's routine. Saved routines are shared, so any group can load any of them, and saving over one does not change what another group is dancing.
 
 The choice of group at the top of the Studio, Choreography and Competitions screens is the same one everywhere: the group chosen is the one being edited, the one on stage and the one that competes. Only its dancers earn experience, and the size bonus uses its size. Money, medals and open competitions belong to the studio.
 
-Someone who is hired joins the main group only. Someone who leaves the studio leaves every group. A sub-group left with nobody keeps its name and routine, says so wherever it appears, and cannot perform until someone is put in it.
+Someone who is hired joins the main group while it has room. Once it has ten, they join the studio in no group until the player puts them in one. Someone who leaves the studio leaves every group. A group left with nobody keeps its routine, says so wherever it appears, and cannot perform until someone is put in it.
 
-The rules are in `src/core/groups.ts`. The main group's routine and line-up are the ones in the game state itself, where they were before there were groups, so older saves load as they are with no sub-groups.
+The rules are in `src/core/groups.ts`. The main group's routine and line-up are the ones in the game state itself, where they were before there were groups, so older saves load as they are, with everyone in the main group and no sub-groups.
 
-A few strong dancers do not beat the whole team. With four dancers trained evenly, no smaller group is ever likelier to score higher. In a team growing to seven or ten, leaving out the newest is better for a quarter to two fifths of the competitions, and the final still takes 30 to 32. Putting all the money into the strongest three takes about 43, and three leap specialists about 105, because judges want every kind of trick and weak skills always show. `npm run balance -- groups` prints the figures.
+The list of dancers on the Studio screen and the one for choosing a group's members can show one group, or only those in no group, and sort by name or by any skill. By keyboard, Up, Down, Home and End move through either list. `src/ui/roster.ts` has the tools they share.
+
+A few strong dancers do not beat a full group. With four dancers trained evenly, no smaller group is ever likelier to score higher. In a team growing to seven or ten, leaving out the newest is better for a quarter to two fifths of the competitions, and the final still takes 30 to 32. Putting all the money into the strongest three takes about 43, and three leap specialists about 105, because judges want every kind of trick and weak skills always show. `npm run balance -- groups` prints the figures.
 
 ### The line-up
 
 The plan beside the studio view shows the stage from above, with the audience at the bottom. Drag one dancer onto another, or choose one and then the other, and they change places. By keyboard, the arrow keys move around the plan, Enter picks a dancer and swaps, and Escape stops. The formation itself never changes, only who fills each place.
 
-Each group has its own line-up. It is used in every rehearsal and competition and saved with the rest of the player's progress. A hire takes the place that opens on the audience's right. When someone leaves the studio or the group, the others close up in the same order. Saves from before there was a line-up have everyone where they always stood.
+Each group has its own line-up. It is used in every rehearsal and competition and saved with the rest of the player's progress. A hire who joins the main group takes the place that opens on the audience's right. When someone leaves the studio or the group, the others close up in the same order. Saves from before there was a line-up have everyone where they always stood.
 
 Position is only for looks. `lineUp` in the game state is a list of ids by place, kept apart from `students`, whose order the dice follow. The same performance therefore gives each dancer the same result wherever they stand. `src/ui/lineUp.ts` draws the plan.
 

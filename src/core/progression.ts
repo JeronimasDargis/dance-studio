@@ -79,12 +79,12 @@ export interface SavedRoutine {
   track: string;
 }
 
-/** The studio. Its own line-up, routine and music are the main group's, which always has the whole team in it. */
+/** The studio. Its own line-up, routine and music are the main group's. */
 export interface GameState extends GroupWork {
   money: number;
-  /** The team, in the order they joined. The dice follow this order, so where people stand never matters to them. */
+  /** Everyone in the studio, in the order they joined. The dice follow this order, so where people stand never matters to them. */
   students: Student[];
-  /** The sub-groups. One can be left with nobody in it when its last dancer leaves the studio. */
+  /** The sub-groups. Any group can be left with nobody in it when its last dancer leaves the studio. */
   groups: Group[];
   /** Id of the group being worked on, which is the one that performs. */
   active: string;

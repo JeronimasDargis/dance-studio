@@ -4,11 +4,11 @@ import { cleanName } from './names';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
 import { findSaved } from './savedRoutines';
-import { MAX_TEAM, mendLineUp, mendPlaces } from './team';
+import { mendPlaces } from './team';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is on the team. A save with no line-up has everyone standing in the order they joined, which is where they always stood, and one with no groups has only the main group. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, and one with no groups has only the main group. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -66,7 +66,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   const savedStudents = Array.isArray(raw.students) ? raw.students.filter(isObject) : [];
   // Until version 4 every team was the first four.
   const four = (raw.version as number) < 4;
-  const ids = four ? STUDENTS.map((s) => s.id) : [...new Set(savedStudents.map((s) => String(s.id)))].filter((id) => findProfile(id)).slice(0, MAX_TEAM);
+  const ids = four ? STUDENTS.map((s) => s.id) : [...new Set(savedStudents.map((s) => String(s.id)))].filter((id) => findProfile(id));
   const readStudent = (id: string): Student => {
     const saved = savedStudents.find((s) => s.id === id);
     const xp = isObject(saved?.xp) ? saved.xp : {};
@@ -112,7 +112,8 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   return {
     money: count(raw.money, fresh.money),
     students,
-    lineUp: mendLineUp(students, raw.lineUp),
+    // Before there was a line-up, the team was everyone.
+    lineUp: mendPlaces(students, Array.isArray(raw.lineUp) ? raw.lineUp : students.map((s) => s.id)),
     groups,
     active: groups.find((g) => g.id === raw.active)?.id ?? MAIN,
     recruitsMet: count(raw.recruitsMet, 0, 999_999),
