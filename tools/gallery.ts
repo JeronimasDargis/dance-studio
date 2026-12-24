@@ -3,8 +3,9 @@
  * Run `npm run dev` and open /gallery.html. Options:
  *   ?move=pirouette      one move            ?type=leap       one group (or type=ending)
  *   ?frames=12           frames per move     ?outcome=fall    show a mistake
+ *   ?seed=3              vary how it goes wrong, or outcome=all to compare every kind
  */
-import type { Outcome } from '../src/core/types';
+import { OUTCOMES, type Outcome } from '../src/core/types';
 import { ENDINGS, getEndingClip } from '../src/data/endings';
 import { getClip, MOVES } from '../src/data/moves';
 import { STUDENTS } from '../src/data/students';
@@ -29,7 +30,10 @@ const wanted = (id: string, type: string) => (query.get('move') ?? id) === id &&
 const spot = [{ x: 0, z: 0 }];
 
 for (const move of MOVES) {
-  if (wanted(move.id, move.type)) strip(`${move.name} (${move.type}, ${move.difficulty})`, new Director([{ clip: getClip(move.id), outcomes: [outcome] }], spot), move.beats - 0.5 + extra);
+  if (!wanted(move.id, move.type)) continue;
+  for (const o of query.get('outcome') === 'all' ? OUTCOMES : [outcome]) {
+    strip(`${move.name} (${move.type}, ${move.difficulty}, ${o})`, new Director([{ clip: getClip(move.id), outcomes: [o] }], spot, undefined, Number(query.get('seed') ?? 1)), move.beats - 0.5 + extra);
+  }
 }
 for (const ending of ENDINGS) {
   if (wanted(ending.id, 'ending')) strip(`${ending.name} (ending)`, new Director([], spot, { clip: getEndingClip(ending.id) }), 5);

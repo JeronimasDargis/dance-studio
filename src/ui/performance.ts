@@ -32,6 +32,7 @@ export function performanceScreen(app: App, show: Show): Screen {
     result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
     FORMATION,
     { clip: getEndingClip(ending.id), timing: result.endingTiming },
+    result.seed,
   );
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 

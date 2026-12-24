@@ -1,9 +1,11 @@
 import { Vector3 } from 'three';
+import { createRng, mixSeed } from '../core/rng';
 import type { Outcome } from '../core/types';
 import { makeClip, newSample, type Clip, type Sample } from './clip';
+import { bend, spoil, type Flaw } from './flaws';
 import { applyStumble, applyWobble, FALLEN_BACK, FALLEN_FORWARD, WOBBLE_LEAD } from './mistakes';
 import { AT, blend, smooth, type FlatPose } from './pose';
-import { Skeleton } from './skeleton';
+import { floorHeight, Skeleton } from './skeleton';
 
 export const COUNT_IN = 4;
 
@@ -53,16 +55,28 @@ export interface Placement {
 
 export const newPlacement = (): Placement => ({ pose: newSample().pose, x: 0, y: 0, z: 0, yaw: 0 });
 
-interface Fall {
+/** One dancer's mistake in one move. Beats are counted from the start of the performance. */
+interface Mistake {
+  outcome: Exclude<Outcome, 'clean'>;
+  flaw: Flaw;
+  /** How far ahead of (or behind) the usual direction this dancer tips. */
+  lean: number;
   start: number;
-  /** Beat at which they begin to get up. */
-  up: number;
+  breaks: number;
+  /** Beats between which they get back into the routine: up on their feet, facing front, on their spot. */
+  recovers: number;
   end: number;
+  /** Down on hands and knees, not sat back. */
+  forward: boolean;
+  /** Whole turns between where the spoiled move stops and where the clean one ends, so they face front by the shorter way. */
+  missedTurns: number;
+  /** Height of the hips as a fall begins, and once they are down. */
+  hips: [number, number];
 }
 
 /**
  * Lays a routine out over time and says where every dancer is at any beat.
- * It has no clock and no randomness, so playback is just "ask for this beat, draw it".
+ * It has no clock and rolls no dice while playing, so playback is just "ask for this beat, draw it".
  */
 export class Director {
   readonly segments: readonly Segment[];
@@ -74,12 +88,14 @@ export class Director {
   private readonly skeleton = new Skeleton();
   private readonly offset = new Vector3();
   private readonly sample = newSample();
-  private readonly frozen = newSample();
+  private readonly broken = newSample();
 
   constructor(
     steps: readonly RoutineStep[],
     private readonly formation: readonly { x: number; z: number }[] = FORMATION,
     private readonly ending?: RoutineEnding,
+    /** Varies which way and when mistakes go wrong. */
+    seed = 0,
   ) {
     let start = COUNT_IN;
     let centre = 0;
@@ -95,6 +111,7 @@ export class Director {
     this.hitBeat = start + (ending?.clip.accent ?? 0);
     this.totalBeats = start + (ending?.clip.beats ?? 0);
     this.endCentre = centre;
+    this.mistakes = this.segments.map((_, i) => formation.map((_, dancer) => this.plan(i, dancer, seed)));
     this.lateness = formation.map((_, dancer) => [
       { beat: COUNT_IN - 1, late: 0 },
       ...this.segments.flatMap(({ start: at, clip, timing }) => {
@@ -108,6 +125,7 @@ export class Director {
     ]);
   }
   private readonly endCentre: number;
+  private readonly mistakes: readonly (readonly (Mistake | undefined)[])[];
   /** For each dancer, how late they are at key moments. In between, it glides from one to the next. */
   private readonly lateness: readonly (readonly { beat: number; late: number }[])[];
 
@@ -164,62 +182,99 @@ export class Director {
     return this.base(beat, this.sample).x;
   }
 
+  /** Decides how a mistake will look, or returns nothing if the dancer is clean. */
+  private plan(index: number, dancer: number, seed: number): Mistake | undefined {
+    const { clip, mirrored, start, outcomes } = this.segments[index];
+    const outcome = outcomes?.[dancer];
+    if (!outcome || outcome === 'clean') return undefined;
+    // Neighbours go opposite ways, and one of each pair tips further ahead, so two people missing the same move never match.
+    const first = createRng(mixSeed(seed, index))() < 0.5 ? 1 : -1;
+    const side = (dancer % 2 ? -first : first) as 1 | -1;
+    // Falling out of a big travelling move pitches them forward; otherwise they sit down hard.
+    const forward = clip.flaw?.falls ? clip.flaw.falls === 'ahead' : clip.travel > 1.8;
+    const way = outcome === 'wobble' ? 'sideways' : outcome === 'stumble' || forward ? 'ahead' : 'back';
+    const rng = createRng(mixSeed(seed, index, dancer + 1));
+    const lean = (dancer & 2 ? -1 : 1) * (0.1 + 0.15 * rng());
+    const flaw = spoil(clip, mirrored, outcome, way, side, lean, rng);
+    const crux = start + clip.crux;
+    const breaks = start + flaw.breaks;
+    const up = Math.max(crux + 1.3, start + clip.beats - 0.1);
+    const [recovers, end] = { wobble: [crux + 0.05, crux + 1.65], stumble: [breaks + 0.6, breaks + 2], fall: [up, up + 1.3] }[outcome];
+    const rotation = mirrored ? -clip.rotation : clip.rotation;
+    const stopped = flaw.sample(recovers - start, newSample()).yaw;
+    const hips: [number, number] = [floorHeight(flaw.sample(flaw.breaks, newSample()).pose), floorHeight((forward ? FALLEN_FORWARD : FALLEN_BACK)[side])];
+    return { outcome, flaw, lean, hips, start: start + flaw.start, breaks, recovers, end, forward, missedTurns: 360 * Math.round((rotation - stopped) / 360) };
+  }
+
   place(dancer: number, musicBeat: number, out: Placement): Placement {
     const beat = this.ownBeat(dancer, musicBeat);
     const spot = this.formation[dancer];
     const base = this.base(beat, this.sample);
-    let { x } = base;
-    let yaw = base.yaw;
-    let forward = 0;
-    let down = 0;
+    let { x, z, yaw } = base;
+    let lurch = 0;
+    let { airborne, airHeight } = this.sample;
+    /** How much of the height above the floor is theirs: none while they are down and the others jump. */
+    let lift = 1;
     out.pose.set(this.sample.pose);
 
     const index = this.segments.findLastIndex((s) => beat >= s.start);
     // A mistake near the end of a move runs on into the next one, so look at both.
-    for (const i of [index - 1, index]) {
-      const outcome = this.segments[i]?.outcomes?.[dancer];
-      if (!outcome || outcome === 'clean') continue;
-      const since = beat - this.cruxBeat(i);
-      if (outcome === 'wobble') applyWobble(out.pose, since + WOBBLE_LEAD, dancer);
-      if (outcome === 'stumble') forward += applyStumble(out.pose, since);
-      if (outcome === 'fall' && since >= 0) {
-        const fall = this.fallTiming(i);
-        if (beat >= fall.end) continue;
-        const rising = smooth((beat - fall.up) / (fall.end - fall.up));
-        const falling = Math.min(1, (beat - fall.start) / 0.75);
-        down = beat < fall.up ? falling * falling : 1 - rising;
-        // They stop where they fell, then catch the others up as they stand.
-        const fell = this.base(fall.start + 0.3 * smooth(falling), this.frozen);
-        if (beat < fall.up) out.pose.set(this.frozen.pose);
-        const fellYaw = nearZero(fell.yaw);
-        // Measure the turn they are rejoining from the facing they get up to, or it could wrap round.
-        const { clip, mirrored, start } = this.segments[i];
-        if (beat < start + clip.beats) yaw -= mirrored ? -clip.rotation : clip.rotation;
-        x = fell.x + (x - fell.x) * rising;
-        yaw = beat < fall.up ? fellYaw : fellYaw + (yaw - fellYaw) * rising;
-        // Falling out of a big travelling move pitches them forward; otherwise they sit down hard.
-        const shape = this.segments[i].clip.travel > 1.8 ? FALLEN_FORWARD : FALLEN_BACK;
-        blend(out.pose, out.pose, shape, down);
+    for (const i of [index, index - 1]) {
+      const mistake = this.mistakes[i]?.[dancer];
+      if (!mistake || beat <= mistake.start || beat >= mistake.end) continue;
+      const { flaw, outcome } = mistake;
+      const segment = this.segments[i];
+      const broken = flaw.sample(beat - segment.start, this.broken);
+      // From the spoiled move, through the mistake, straight back to wherever the routine has got to.
+      const back = smooth((beat - mistake.recovers) / (mistake.end - mistake.recovers));
+      if (back === 0) ({ airborne, airHeight } = broken);
+      else lift *= back;
+      blend(out.pose, broken.pose, out.pose, back);
+      const rotation = segment.mirrored ? -segment.clip.rotation : segment.clip.rotation;
+      const facing = yaw + (beat < segment.start + segment.clip.beats ? 0 : rotation) - mistake.missedTurns;
+      yaw = broken.yaw + (facing - broken.yaw) * back;
+      const at = segment.from + broken.go;
+      x = at + (x - at) * back;
+      z = broken.forward + (z - broken.forward) * back;
+
+      const since = beat - mistake.breaks;
+      if (outcome === 'wobble') applyWobble(out.pose, since + WOBBLE_LEAD, flaw.side);
+      if (outcome === 'stumble') lurch += applyStumble(out.pose, since, flaw.side, mistake.lean);
+      if (outcome === 'fall' && since > 0) {
+        const falling = Math.min(1, since / 0.75);
+        const down = beat < mistake.recovers ? falling * falling : 1 - back;
+        blend(out.pose, out.pose, (mistake.forward ? FALLEN_FORWARD : FALLEN_BACK)[flaw.side], down);
+        if (falling < 1) this.sink(out.pose, mistake.hips[0] + (mistake.hips[1] - mistake.hips[0]) * down, 80 * (1 - down));
       }
     }
 
     this.skeleton.pose(out.pose);
     const offset = this.skeleton.floorOffset(out.pose, this.offset);
-    const height = this.sample.airborne ? Math.max(this.sample.airHeight, offset.y) : offset.y;
+    const height = airborne ? Math.max(airHeight, offset.y) : offset.y;
     const r = (yaw * Math.PI) / 180;
-    const dz = offset.z + forward;
+    const dz = offset.z + lurch;
     out.x = spot.x + x + offset.x * Math.cos(r) + dz * Math.sin(r);
-    out.z = spot.z + base.z - offset.x * Math.sin(r) + dz * Math.cos(r);
-    out.y = height + (offset.y - height) * down;
+    out.z = spot.z + z - offset.x * Math.sin(r) + dz * Math.cos(r);
+    out.y = offset.y + (height - offset.y) * lift;
     out.yaw = yaw;
     return out;
   }
 
-  private fallTiming(index: number): Fall {
-    const start = this.cruxBeat(index);
-    const segment = this.segments[index];
-    const up = Math.max(start + 1.3, segment.start + segment.clip.beats - 0.1);
-    return { start, up, end: up + 1.3 };
+  /** Bends the knees just enough, up to `most` degrees, to bring the hips down to a height, so nobody straightens up halfway through a fall. */
+  private sink(pose: FlatPose, height: number, most: number): void {
+    const hips = () => {
+      this.skeleton.pose(pose);
+      return this.skeleton.floorOffset(pose, this.offset).y;
+    };
+    // Look for the smallest bend that will do, first roughly and then finely.
+    let bent = 0;
+    const bendTo = (degrees: number) => {
+      bendBoth(pose, degrees - bent);
+      bent = degrees;
+    };
+    while (bent < most && hips() > height) bendTo(Math.min(most, bent + 5));
+    if (!bent || hips() > height) return;
+    for (let step = 2.5; step > 0.05; step /= 2) bendTo(Math.min(most, Math.max(0, bent + (hips() > height ? step : -step))));
   }
 
   /** The routine as danced perfectly. Fills `sample` and returns position and facing. */
@@ -236,8 +291,10 @@ export class Director {
   }
 }
 
-/** The same direction expressed between -180 and 180. */
-const nearZero = (angle: number) => angle - 360 * Math.round(angle / 360);
+function bendBoth(pose: FlatPose, degrees: number): void {
+  bend(pose, AT.legL, degrees);
+  bend(pose, AT.legR, degrees);
+}
 
 /** Standing about in the studio: breathing, small shifts of weight, looking around. */
 export function idle(pose: FlatPose, seconds: number, dancer: number): void {

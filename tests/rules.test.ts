@@ -180,7 +180,7 @@ describe('competitions', () => {
     const state = newGame(1);
     expect(isUnlocked(state, COMPETITIONS, 0)).toBe(true);
     expect(isUnlocked(state, COMPETITIONS, 1)).toBe(false);
-    const score = (n: number) => ({ moves: [], endingTiming: [], score: n, timingCost: 0, perfectScore: n });
+    const score = (n: number) => ({ seed: 0, moves: [], endingTiming: [], score: n, timingCost: 0, perfectScore: n });
     const gold = settleCompetition(state, first, score(first.targets.gold)).state;
     expect(isUnlocked(gold, COMPETITIONS, 1)).toBe(true);
     const later = settleCompetition(gold, first, score(first.targets.bronze));

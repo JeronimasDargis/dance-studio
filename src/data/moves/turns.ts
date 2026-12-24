@@ -181,6 +181,7 @@ export const TURNS: readonly MoveDefinition[] = [
     beats: 4,
     description: 'Back leg lifted and curved behind, one arm high.',
     animation: {
+      flaw: { falls: 'ahead' },
       crux: 2.5,
       keys: [
         { at: 0.75, ...fourth },
@@ -198,6 +199,7 @@ export const TURNS: readonly MoveDefinition[] = [
     beats: 4,
     description: 'Turns in one long line, leg straight out behind.',
     animation: {
+      flaw: { falls: 'ahead' },
       crux: 2.4,
       keys: [
         { at: 0.7, ...fourth },
@@ -233,6 +235,8 @@ export const TURNS: readonly MoveDefinition[] = [
     beats: 4,
     description: 'The body dives down as the back leg circles overhead.',
     animation: {
+      // Go wrong on the way down, before the leg is straight up.
+      flaw: { start: 1.15, falls: 'ahead' },
       crux: 2.5,
       keys: [
         { at: 0.75, over: ON_LEFT, legL: LEGS.bent, legR: [48, 8, 30, 0, 2], ...both([120, 30, 0, 10]) },

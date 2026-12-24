@@ -13,6 +13,7 @@ import { COUNT_IN, Director, FORMATION, newPlacement, type Placement } from '../
 import { flatten, POSE_SIZE } from '../src/dance/pose';
 import { NEUTRAL } from '../src/dance/poses';
 import { Skeleton } from '../src/dance/skeleton';
+import clean from './fixtures/clean.json';
 import tricks from './fixtures/tricks.json';
 
 const skeleton = new Skeleton();
@@ -243,6 +244,127 @@ describe('spotting', () => {
   });
 });
 
+describe('clean dancing', () => {
+  // Recorded from the game as it was before mistakes began inside the move.
+  const recorded = clean as Record<string, number[]>;
+  const matches = (key: string, director: Director, dancer: number, from: number, to: number) => {
+    const p = newPlacement();
+    const sums = recorded[key].map(() => 0);
+    for (let i = 0; from + i / 10 <= to; i++) {
+      director.place(dancer, from + i / 10, p);
+      [...p.pose, p.x, p.y, p.z, p.yaw].forEach((v, k) => (sums[k] += v * (1 + (i % 7))));
+    }
+    sums.forEach((sum, k) => expect(sum, `${key}, channel ${k}`).toBeCloseTo(recorded[key][k], 3));
+  };
+
+  it('looks exactly as it did, move by move', () => {
+    for (const m of MOVES) matches(m.id, new Director([{ clip: getClip(m.id), outcomes: ['clean'] }], [{ x: 0, z: 0 }]), 0, COUNT_IN, COUNT_IN + m.beats - 0.05);
+  });
+
+  it('looks exactly as it did in whole routines, whoever else goes wrong', () => {
+    for (let r = 0; r < 5; r++) {
+      for (let dancer = 0; dancer < 4; dancer++) {
+        const steps = MOVES.slice(r * 8, r * 8 + 8).map((m, k) => ({
+          clip: getClip(m.id),
+          outcomes: FORMATION.map((_, d): Outcome => (d === dancer ? 'clean' : OUTCOMES[(d + k) % 4])),
+          timing: FORMATION.map((_, d) => ((d * 7 + k * 5) % 9) / 10 - 0.4),
+        }));
+        const director = new Director(steps, FORMATION, { clip: getEndingClip(ENDINGS[r].id), timing: [0.3, -0.3, 0.1, 0] }, r);
+        matches(`routine ${r + 1} dancer ${dancer + 1}`, director, dancer, 0, director.totalBeats);
+      }
+    }
+  });
+});
+
+describe.each(MOVES.map((m) => [m.name, m] as const))('%s going wrong', (_name, move) => {
+  const clip = getClip(move.id);
+  const next = getClip('soutenu');
+  const spot = [{ x: 0, z: 0 }];
+  const SEEDS = [1, 2, 3];
+  const solo = (outcome: Outcome, seed = 1) => new Director([{ clip, outcomes: [outcome] }, { clip: next }], spot, undefined, seed);
+  const crux = COUNT_IN + clip.crux;
+  const body = (director: Director, beat: number) => {
+    const p = director.place(0, beat, newPlacement());
+    return { p, joints: points(stand(p)), low: lowest(skeleton) };
+  };
+  const apart = (a: Vector3[], b: Vector3[]) => a.reduce((sum, q, i) => sum + q.distanceTo(b[i]), 0) / a.length;
+  const right = solo('clean');
+
+  it('is spoiled before the mistake shows, and worse for a worse mistake', () => {
+    const spoiled = (['wobble', 'stumble', 'fall'] as const).map((outcome) => {
+      let sum = 0;
+      for (const seed of SEEDS) for (const before of [0.45, 0.3, 0.15]) sum += apart(body(solo(outcome, seed), crux - before).joints, body(right, crux - before).joints) / 9;
+      return sum;
+    });
+    expect(spoiled[0]).toBeGreaterThan(0.03);
+    expect(spoiled[1]).toBeGreaterThan(0.09);
+    expect(spoiled[1]).toBeGreaterThan(spoiled[0]);
+    expect(spoiled[2]).toBeGreaterThan(0.12);
+    expect(spoiled[2]).toBeGreaterThan(spoiled[0] * 1.5);
+  });
+
+  it.each(['stumble', 'fall'] as const)('never gets as high, as open or as far round in a %s, or back to a clean pose on the way', (outcome) => {
+    const hop = clip.hops.at(-1);
+    const measure = (director: Director, to: number) => {
+      const best = { height: 0, open: 0, turned: 0 };
+      for (let beat = hop ? COUNT_IN + hop.from : COUNT_IN; beat <= to; beat += 0.02) {
+        const { p, joints, low } = body(director, beat);
+        best.height = Math.max(best.height, low);
+        best.open = Math.max(best.open, joints[8].distanceTo(joints[10]));
+        best.turned = Math.max(best.turned, Math.abs(p.yaw));
+      }
+      return best;
+    };
+    const peak = measure(right, COUNT_IN + clip.accent);
+    for (const seed of SEEDS) {
+      const director = solo(outcome, seed);
+      const got = measure(director, crux);
+      if (hop) expect(got.height).toBeLessThan(peak.height * 0.75);
+      if (hop && peak.open > 1.2) expect(got.open).toBeLessThan(peak.open * 0.95);
+      if (clip.rotation) expect(got.turned).toBeLessThan(peak.turned * 0.9);
+      for (let beat = crux - 0.2; beat < crux + 0.8; beat += 0.1) {
+        expect(apart(body(director, beat).joints, body(right, beat).joints), `beat ${beat - COUNT_IN}`).toBeGreaterThan(0.08);
+      }
+    }
+  });
+
+  it.each(['wobble', 'stumble', 'fall'] as const)('has no jerks, feet through the floor or bouncing up in a %s', (outcome) => {
+    for (const seed of SEEDS) {
+      const director = solo(outcome, seed);
+      expect(biggestStep(director, 0, COUNT_IN, director.totalBeats)).toBeLessThan(0.12);
+      let lowestHips = Infinity;
+      for (let beat = COUNT_IN; beat < director.totalBeats; beat += 0.05) {
+        const { p, low } = body(director, beat);
+        expect(low, `beat ${beat - COUNT_IN}`).toBeGreaterThan(-0.002);
+        if (outcome !== 'fall' || beat < crux || beat > crux + 0.9) continue;
+        lowestHips = Math.min(lowestHips, p.y);
+        expect(p.y - lowestHips, `hips rising at beat ${beat - COUNT_IN}`).toBeLessThan(0.1);
+      }
+    }
+  });
+
+  it('starts clean, and is back on the spot and facing front for the next move', () => {
+    for (const outcome of ['wobble', 'stumble', 'fall'] as const) {
+      const director = solo(outcome);
+      for (const beat of [COUNT_IN + 0.5, COUNT_IN + 1, COUNT_IN + clip.beats + 1.7, director.totalBeats - 0.5]) {
+        const [a, b] = [body(director, beat), body(right, beat)];
+        expect(apart(a.joints, b.joints), `${outcome} at beat ${beat - COUNT_IN}`).toBeLessThan(1e-6);
+      }
+    }
+  });
+});
+
+it('gives two dancers who miss the same move different mistakes', () => {
+  for (const move of MOVES) {
+    for (const outcome of ['wobble', 'stumble', 'fall'] as const) {
+      const clip = getClip(move.id);
+      const director = new Director([{ clip, outcomes: FORMATION.map(() => outcome) }], FORMATION.map(() => ({ x: 0, z: 0 })), undefined, 4);
+      const bodies = FORMATION.map((_, d) => points(stand(director.place(d, director.cruxBeat(0) + 0.3, newPlacement()))));
+      bodies.forEach((a, i) => bodies.slice(0, i).forEach((b) => expect(Math.max(...a.map((q, k) => q.distanceTo(b[k]))), `${move.id} ${outcome}`).toBeGreaterThan(0.02)));
+    }
+  }
+});
+
 describe('a full performance', () => {
   const perform = (seed: number, mistakes: boolean, timingLevel = 20) => {
     const rng = createRng(seed);
@@ -255,7 +377,7 @@ describe('a full performance', () => {
       timing: (late = late.map((l) => rollTiming(timingLevel, l, timingRng))),
     }));
     const ending = getEndingClip(ENDINGS[seed % ENDINGS.length].id);
-    return new Director(steps, FORMATION, { clip: ending, timing: late.map((l) => rollTiming(timingLevel, l, timingRng)) });
+    return new Director(steps, FORMATION, { clip: ending, timing: late.map((l) => rollTiming(timingLevel, l, timingRng)) }, seed);
   };
 
   it.each([

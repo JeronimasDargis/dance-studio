@@ -92,10 +92,22 @@ Moves are data. Add an entry to `turns.ts`, `leaps.ts`, `jumps.ts` or `steps.ts`
 - **`turn`** is the rotation so far (it must finish on a multiple of 360) and **`go`** is the distance travelled so far.
 - **`over`** says which foot the dancer balances on, or `IN_AIR`.
 - **`hops`** lift the body off the floor. Outside a hop, the dancer is always placed so the lowest foot touches the floor.
-- **`crux`** is the beat when mistakes show. It defaults to the last landing.
+- **`crux`** is the beat when a wobble, stumble or fall is scored and labelled. It defaults to the last landing.
+- **`flaw`** adjusts how the move goes wrong. Most moves need none (see below).
 - **Land on the beat.** The last landing, or the end of the last turn, must fall on a whole beat so it meets the music. A test checks this.
 
-To see it, run `npm run dev` and open `/gallery.html?move=star-jump`, which shows frames side by side. Add `&outcome=fall`, `wobble` or `stumble` to check mistakes. Then run `npm test`: every move is checked for feet or hands through the floor, sudden jerks, landing off the beat, and looking too much like another move. One test expects ten moves per type, with one trick at each difficulty, so update it when you add an eleventh. Another compares the original 30 tricks with a recording in `tests/fixtures/tricks.json`, so it fails if you change one by accident.
+To see it, run `npm run dev` and open `/gallery.html?move=star-jump`, which shows frames side by side. Add `&outcome=fall`, `wobble` or `stumble` to check mistakes, or `&outcome=all` to compare them. `&seed=3` shows another variation. Then run `npm test`: every move is checked for feet or hands through the floor, sudden jerks, landing off the beat, and looking too much like another move. One test expects ten moves per type, with one trick at each difficulty, so update it when you add an eleventh. Another compares the original 30 tricks with a recording in `tests/fixtures/tricks.json`, so it fails if you change one by accident.
+
+### How a move goes wrong
+
+The outcome is rolled before the move is danced, so a mistake can start inside it. `src/dance/flaws.ts` spoils any move from about halfway, using only the move's own animation:
+
+- **Turns and steps** slow down, tip off balance and stop short.
+- **Leaps and jumps** stay low, close up, fall short and land early and uneven.
+
+That runs straight into the wobble, stumble or fall in `mistakes.ts`, and the dancer is back on their spot, facing front, during the next move. The worse the mistake, the worse the move. The performance's seed varies the direction and moment, and neighbours tip opposite ways. Clean moves are never touched, and a test compares them with a recording in `tests/fixtures/clean.json`.
+
+Five moves have their own `flaw` settings: attitude turn, arabesque turn and sissonne fall forwards because a leg is behind them, the illusion goes wrong earlier and falls forwards, and the calypso's legs droop.
 
 ### Steps and endings
 

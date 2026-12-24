@@ -1,4 +1,5 @@
 import type { Hop, Key, MoveAnimation } from '../../dance/clip';
+import type { FlawSettings } from '../../dance/flaws';
 import { plant } from '../../dance/plant';
 import type { Arm, Leg, Pose } from '../../dance/pose';
 import { ARMS, both, IN_AIR, LEGS, legs, ON_LEFT, ON_RIGHT, PLIE, STRAIGHT } from '../../dance/poses';
@@ -24,6 +25,7 @@ function leap(options: {
   facing?: number;
   /** Total rotation by the end, if the dancer is still turning when they land. */
   endTurn?: number;
+  flaw?: FlawSettings;
 }): MoveAnimation {
   const { hop, go, landOn } = options;
   const trail = options.trail ?? [-48, 6, 35, 12, 2];
@@ -38,6 +40,7 @@ function leap(options: {
   });
   return {
     facing: options.facing ?? 90,
+    flaw: options.flaw,
     hops: [hop],
     keys: [
       { at: hop.from - 0.75, go: 0.2, legL: plant(0.77, 0.2, -0.05, 20), legR: plant(0.77, -0.2, -0.05, 20, 0.6), ...both([20, 40, 10, 20]) },
@@ -136,6 +139,7 @@ export const LEAPS: readonly MoveDefinition[] = [
     beats: 4,
     description: 'Springs from two feet, opens like scissors, lands on one.',
     animation: {
+      flaw: { falls: 'ahead' },
       facing: 65,
       hops: [{ from: 1.05, to: 2, height: 0.3 }],
       keys: [
@@ -263,6 +267,7 @@ export const LEAPS: readonly MoveDefinition[] = [
     beats: 4,
     description: 'A full turning leap, back arched, back leg curled.',
     animation: leap({
+      flaw: { droop: 0.8 },
       hop: { from: 1.6, to: 3, height: 0.58 },
       go: 2.3,
       landOn: 'right',

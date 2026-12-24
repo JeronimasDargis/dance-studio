@@ -58,6 +58,8 @@ export interface MoveResult {
 }
 
 export interface PerformanceResult {
+  /** The dice it was rolled with. The stage uses it to vary how mistakes look. */
+  seed: number;
   moves: MoveResult[];
   /** How early or late each dancer hits the ending. It carries no points. */
   endingTiming: number[];
@@ -102,6 +104,7 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
   });
   const endingTiming = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
   return {
+    seed,
     moves,
     endingTiming,
     score: moves.reduce((sum, m) => sum + m.total, 0),

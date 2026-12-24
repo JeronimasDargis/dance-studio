@@ -1,3 +1,4 @@
+import type { FlawSettings } from './flaws';
 import { AT, flatten, mirror, POSE_SIZE, smooth, type FlatPose, type Pose } from './pose';
 import { NEUTRAL } from './poses';
 import { floorHeight } from './skeleton';
@@ -41,6 +42,8 @@ export interface MoveAnimation {
   accent?: number;
   /** Stay in the last pose instead of returning to neutral. For endings. */
   hold?: boolean;
+  /** Corrections to how the move goes wrong when a dancer makes a mistake. Most moves need none. */
+  flaw?: FlawSettings;
 }
 
 export interface Clip {
@@ -55,6 +58,7 @@ export interface Clip {
   /** Total rotation in degrees, a multiple of 360. */
   rotation: number;
   hops: readonly Hop[];
+  flaw?: FlawSettings;
   sample(beat: number, mirrored: boolean, out: Sample): Sample;
 }
 
@@ -139,6 +143,7 @@ export function makeClip(beats: number, animation: MoveAnimation): Clip {
     travel: go,
     rotation: turn,
     hops,
+    flaw: animation.flaw,
     sample(beat, mirrored, out) {
       channels(beat, row);
       out.pose.set(row.subarray(0, POSE_SIZE));
