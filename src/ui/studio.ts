@@ -227,8 +227,9 @@ export function studioScreen(app: App): Screen {
           app.stage.place(i, placement);
         });
         // Dancers near the front look bigger and further out, so leave them more room.
-        const width = Math.max(4.6, ...walks.map(({ to }) => 2 * (Math.abs(to.x) + 0.6) * (1 + to.z / 11)));
-        app.stage.render({ x: 0, y: 0.95, width, height: 2.75, from: team.length > 6 ? 4.8 : team.length > FEW ? 2.6 : 1.6 });
+        const margin = team.length > 6 ? 0.6 : 0.85;
+        const width = Math.max(4.6, ...walks.map(({ to }) => 2 * (Math.abs(to.x) + margin) * (1 + to.z / 10)));
+        app.stage.render({ x: 0, y: 0.95, width, height: team.length > 6 ? 5.8 : team.length > FEW ? 3.4 : 2.75, from: team.length > 6 ? 4.8 : team.length > FEW ? 2.6 : 1.6 });
         tags.forEach((tag, i) => {
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
