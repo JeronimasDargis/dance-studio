@@ -80,8 +80,10 @@ export interface SavedRoutine {
 
 export interface GameState {
   money: number;
-  /** The team, from the left of the stage. Everyone performs. */
+  /** The team, in the order they joined. Everyone performs. The dice follow this order, so where people stand never matters to them. */
   students: Student[];
+  /** Who stands in each place on stage, by id, from the audience's left. */
+  lineUp: string[];
   /** How many people have come looking for a place so far, so nobody who left comes back. */
   recruitsMet: number;
   /** The routine being worked on: move ids, in order. */

@@ -10,7 +10,7 @@ import { getClip, getMove, MOVES } from '../src/data/moves';
 import { BODY } from '../src/dance/body';
 import { newSample, spotting } from '../src/dance/clip';
 import { COUNT_IN, Director, newPlacement, type Placement } from '../src/dance/director';
-import { formation, reach } from '../src/dance/formation';
+import { formation, reach, rows } from '../src/dance/formation';
 import { flatten, POSE_SIZE } from '../src/dance/pose';
 import { NEUTRAL } from '../src/dance/poses';
 import { Skeleton } from '../src/dance/skeleton';
@@ -480,6 +480,13 @@ describe('a full performance', () => {
       expect(biggest, outcome).toBeGreaterThan(0.35);
     }
   });
+});
+
+it('sorts every formation into rows, front first and left to right', () => {
+  expect(rows(formation(1))).toEqual([[0]]);
+  expect(rows(formation(4))).toEqual([[0, 2], [1, 3]]);
+  expect(rows(formation(10))).toEqual([[0, 3, 6, 9], [1, 4, 7], [2, 5, 8]]);
+  for (let size = 1; size <= 10; size++) expect(rows(formation(size)).flat().sort((a, b) => a - b)).toEqual(formation(size).map((_, i) => i));
 });
 
 describe.each([1, 2, 3, 5, 6, 7, 8, 9, 10])('a team of %i', (size) => {

@@ -68,13 +68,32 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .purse { font-weight: 800; font-size: 1.35rem; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 1rem; }
+#students-title { font-size: 1.6rem; line-height: 1.15; letter-spacing: -0.02em; }
 .section-head p { color: var(--soft); }
 .section-head p b { color: var(--ink); }
 .section-head .problem { color: var(--velvet-deep); font-weight: 500; }
 .stage-canvas { position: absolute; inset: 0; display: block; }
 
 /* Studio */
-.studio-view { position: relative; height: clamp(260px, 54vh, 640px); overflow: hidden; background: #cfdbe6; }
+.studio-top { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(23rem, 1fr); }
+.studio-view { position: relative; min-height: clamp(260px, 54vh, 640px); overflow: hidden; background: #cfdbe6; }
+.line-up { display: flex; flex-direction: column; padding: 0.9rem 1.25rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+.line-up-hint { min-height: 2.7em; margin: 0.15rem 0 0.6rem; color: var(--soft); font-size: 0.92rem; text-wrap: pretty; }
+/* Floorboards, seen from above. */
+.plan { flex: 1; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: repeating-linear-gradient(90deg, #e9d3b3 0 2.6rem, #e2c9a5 2.6rem 2.7rem); }
+.edge { padding: 0.2rem 0.6rem; text-align: center; font-size: 0.82rem; font-weight: 600; color: #5d4526; }
+.edge.audience { background: var(--velvet); color: #fff; }
+.floor { --w: 4.1rem; --h: 4.3rem; position: relative; flex: 1; min-height: calc(var(--rows) * (var(--h) + 0.35rem)); max-height: calc(var(--rows) * 6.5rem); margin: auto 0.4rem; width: calc(100% - 0.8rem); }
+.floor li { position: absolute; left: calc(var(--x) * (100% - var(--w))); top: calc(var(--y) * (100% - var(--h))); }
+.place { display: grid; justify-items: center; align-content: center; width: var(--w); height: var(--h); border-radius: 10px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.portrait { width: 2.75rem; height: 2.9rem; pointer-events: none; }
+.portrait svg { display: block; width: 100%; height: 100%; }
+.place-name { max-width: 100%; margin-top: -0.15rem; padding: 0 0.4rem; border-radius: 6px; background: var(--ink); color: #fff; font-size: 0.82rem; font-weight: 600; line-height: 1.35; pointer-events: none; }
+.place:hover, .floor.picking .place:hover { background: rgb(255 255 255 / 0.6); }
+.place[aria-pressed='true'] { background: #fff; box-shadow: 0 0 0 3px var(--velvet); }
+.place[aria-pressed='true'] .place-name { background: var(--velvet); }
+.place.over { background: #fff; box-shadow: 0 0 0 3px var(--ink); }
+.place.dragging { position: relative; z-index: 2; cursor: grabbing; background: rgb(255 255 255 / 0.8); box-shadow: 0 6px 16px rgb(20 28 46 / 0.35); }
 .name-tag { position: absolute; left: 0; top: 0; padding: 0.1rem 0.6rem; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; font-size: 0.9rem; }
 .studio-body { padding: 1.25rem 1.5rem 2rem; max-width: 1320px; margin: 0 auto; }
 .students { display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 1rem; }
@@ -360,6 +379,7 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .routine-summary { margin-bottom: 0.5rem; }
 }
 @media (max-width: 1000px) {
+  .studio-top { grid-template-columns: minmax(0, 1fr); }
   .difficulty-bar { width: 72px; }
   .choreography-top { grid-template-columns: minmax(0, 1fr); }
   .preview { order: -1; display: grid; grid-template-columns: minmax(180px, 1fr) 1.4fr; }
@@ -380,7 +400,8 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .save-tools { flex-wrap: wrap; gap: 0.25rem 1rem; }
   .top { padding-inline: 1rem; gap: 0.25rem 0.7rem; }
   .top .quiet { font-size: 0.82rem; }
-  .studio-view { height: 250px; }
+  .studio-view { min-height: 250px; }
+  .line-up { padding-inline: 1rem; }
   .names.many .name-tag { font-size: 0.66rem; padding: 0 0.25rem; }
   .joining .primary { width: 100%; }
   .forecast { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }

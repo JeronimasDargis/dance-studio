@@ -2,11 +2,11 @@ import { findProfile, STUDENTS } from '../data/students';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
 import { cleanName, findSaved } from './savedRoutines';
-import { MAX_TEAM } from './team';
+import { MAX_TEAM, mendLineUp } from './team';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is on the team. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is on the team. A save with no line-up has everyone standing in the order they joined, which is where they always stood. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -14,6 +14,7 @@ export function newGame(seed: number): GameState {
   return {
     money: STARTING_MONEY,
     students: STUDENTS.map((s) => ({ id: s.id, xp: { ...s.startingXp } })),
+    lineUp: STUDENTS.map((s) => s.id),
     recruitsMet: 0,
     routine: [],
     ending: DEFAULT_ENDING,
@@ -93,6 +94,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   return {
     money: count(raw.money, fresh.money),
     students,
+    lineUp: mendLineUp(students, raw.lineUp),
     recruitsMet: count(raw.recruitsMet, 0, 999_999),
     routine: readMoves(raw.routine),
     ending: readEnding(raw.ending),

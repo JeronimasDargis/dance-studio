@@ -28,5 +28,11 @@ export function formation(size: number): readonly Spot[] {
   return stagger(size, 0.95, [2.1, 0, -2.1]).map((s) => (s.z < 0 ? { ...s, x: s.x * 1.12 } : s));
 }
 
+/** The places in each row, front row first, each from the audience's left. */
+export function rows(spots: readonly Spot[]): number[][] {
+  const depths = [...new Set(spots.map((s) => s.z))].sort((a, b) => b - a);
+  return depths.map((z) => spots.flatMap((s, i) => (s.z === z ? [i] : [])).sort((a, b) => spots[a].x - spots[b].x));
+}
+
 /** How far the outside dancers stand from the middle. */
 export const reach = (spots: readonly Spot[]) => Math.max(...spots.map((s) => Math.abs(s.x)));

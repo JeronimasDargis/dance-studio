@@ -1,27 +1,35 @@
 import { MAX_LEVEL, skillLevel, train, trainingCost } from '../core/progression';
 import { hasRoom } from '../core/routine';
 import { likelyScore, sizeMultiplier } from '../core/scoring';
-import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, teamProfiles, withNext, withNextTrained } from '../core/team';
+import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, teamProfiles, whoStandsWhere, withNext, withNextTrained } from '../core/team';
 import { SKILLS, TRICK_TYPES, type Skill, type Student } from '../core/types';
 import { getMove, MOVES, typeOf } from '../data/moves';
 import { getProfile } from '../data/students';
 import { idle, newPlacement } from '../dance/director';
+import { formation, type Spot } from '../dance/formation';
+import { smooth } from '../dance/pose';
 import { floorHeight } from '../dance/skeleton';
 import type { App, Screen } from './app';
 import { announce, h, money, plural, points, refill } from './dom';
 import { SKILL_NAMES } from './labels';
+import { lineUpPanel } from './lineUp';
 
 /** Stands in for the player's routine until they make one: the easiest moves that fill every place. */
 const SIMPLE_ROUTINE = [...MOVES]
   .sort((a, b) => a.difficulty - b.difficulty || TRICK_TYPES.indexOf(a.type as never) - TRICK_TYPES.indexOf(b.type as never))
   .reduce<typeof MOVES[number][]>((routine, move) => (hasRoom(routine.map((m) => m.id), move.type, typeOf) ? [...routine, move] : routine), []);
 
-/** Up to this many stand in one line. More than that and they stand in two. */
-const ONE_LINE = 5;
+/** More than this and the names get smaller and the camera looks from higher up, to keep the rows apart. */
+const FEW = 5;
+/** Seconds two dancers take to change places. */
+const WALK = 0.7;
 
 export function studioScreen(app: App): Screen {
   let team = teamProfiles(app.state);
   let tags: HTMLElement[] = [];
+  /** Where each dancer is walking from and to, in team order. */
+  let walks: { from: Spot; to: Spot; round: number }[] = [];
+  let walked = WALK;
   /** The dancer the player is being asked about removing. */
   let leaving: string | null = null;
 
@@ -29,11 +37,14 @@ export function studioScreen(app: App): Screen {
   const room = h('div', { class: 'studio-view' }, names);
   const cards = h('ul', { class: 'students', on: { keydown: moveBetweenClasses } });
   const joining = h('section', { class: 'joining', 'aria-labelledby': 'joining-title' });
-  const heading = h('h1', { id: 'students-title' });
+  const heading = h('h2', { id: 'students-title' });
+  const lineUpPlan = lineUpPanel(app, () => walk());
   const element = h(
     'main',
     { class: 'studio' },
-    room,
+    // Focus lands here, so Tab goes to the line-up first.
+    h('h1', { class: 'sr-only' }, 'Studio'),
+    h('div', { class: 'studio-top' }, room, lineUpPlan.element),
     h(
       'section',
       { class: 'studio-body', 'aria-labelledby': 'students-title' },
@@ -160,13 +171,39 @@ export function studioScreen(app: App): Screen {
     );
   }
 
+  /** The place each dancer should be in, in team order. */
+  const targets = (): Spot[] => {
+    const spots = formation(team.length);
+    const order = whoStandsWhere(app.state);
+    return team.map((_, i) => spots[order.indexOf(i)]);
+  };
+  /** Sends everyone to their place after a swap, one of the pair passing in front of the other. */
+  const walk = () => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let round = 0.6;
+    walks = targets().map((to, i) => {
+      const from = whereNow(i);
+      const moving = from.x !== to.x || from.z !== to.z;
+      if (moving) round = -round;
+      return { from, to, round: moving ? round : 0 };
+    });
+    walked = calm ? WALK : 0;
+  };
+  const whereNow = (i: number): Spot => {
+    const { from, to, round } = walks[i];
+    const t = smooth(walked / WALK);
+    return { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t + Math.sin(Math.PI * t) * round };
+  };
+
   /** Puts the current team on the floor. */
   const lineUp = () => {
     team = teamProfiles(app.state);
     app.stage.setCast(team);
-    app.stage.setRoom(0, 0);
+    app.stage.setRoom(0, team.length > 6 ? 1.4 : 0);
+    walks = targets().map((to) => ({ from: to, to, round: 0 }));
+    lineUpPlan.draw();
     tags = team.map((s) => h('span', { class: 'name-tag' }, s.name));
-    names.className = team.length > ONE_LINE ? 'names many' : 'names';
+    names.className = team.length > FEW ? 'names many' : 'names';
     names.replaceChildren(...tags);
   };
   draw();
@@ -181,19 +218,17 @@ export function studioScreen(app: App): Screen {
       let time = 0;
       app.animate((seconds) => {
         time += seconds;
-        const twoLines = team.length > ONE_LINE;
-        const spacing = twoLines ? 0.92 : 1.5;
+        walked = Math.min(WALK, walked + seconds);
         team.forEach((_, i) => {
           idle(placement.pose, time, i);
-          placement.x = (i - (team.length - 1) / 2) * spacing;
-          placement.z = i % 2 ? (twoLines ? -0.8 : -0.35) : 0;
+          Object.assign(placement, whereNow(i));
           placement.yaw = placement.x * -5;
-          // Distance draws the back line in towards the middle, so spread it out again.
-          if (twoLines && i % 2) placement.x *= 1.1;
           placement.y = floorHeight(placement.pose);
           app.stage.place(i, placement);
         });
-        app.stage.render({ x: 0, y: 0.95, width: Math.max(4.6, spacing * (team.length + 0.3)), height: 2.55, from: twoLines ? 1.9 : 1.35 });
+        // Dancers near the front look bigger and further out, so leave them more room.
+        const width = Math.max(4.6, ...walks.map(({ to }) => 2 * (Math.abs(to.x) + 0.6) * (1 + to.z / 11)));
+        app.stage.render({ x: 0, y: 0.95, width, height: 2.75, from: team.length > 6 ? 4.8 : team.length > FEW ? 2.6 : 1.6 });
         tags.forEach((tag, i) => {
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;

@@ -14,7 +14,7 @@ import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types'
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
 import { findProfile, recruit, STUDENTS } from '../src/data/students';
-import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, teamProfiles, withNext, withNextTrained } from '../src/core/team';
+import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, swapPlaces, teamProfiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
 
@@ -497,6 +497,62 @@ describe('the team', () => {
   });
 });
 
+describe('the line-up', () => {
+  const rich = { ...newGame(1), money: 1e6 };
+  const read = (state: object) => parseSave(JSON.stringify({ version: 4, seed: 1, ...state }), MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
+
+  it('swaps two dancers and leaves everyone else alone', () => {
+    const swapped = swapPlaces(rich, 0, 2);
+    expect(swapped.lineUp).toEqual(['mei', 'felix', 'amara', 'rowan']);
+    expect(whoStandsWhere(swapped)).toEqual([2, 1, 0, 3]);
+    expect(swapPlaces(swapped, 2, 0)).toEqual(rich);
+    for (const [a, b] of [[1, 1], [0, 4], [-1, 2]]) expect(swapPlaces(rich, a, b)).toBe(rich);
+  });
+
+  it('gives a hire the place that opens up, and closes up in order when someone leaves', () => {
+    const swapped = swapPlaces(rich, 0, 3);
+    const five = hire(swapped);
+    expect(five.lineUp).toEqual(['rowan', 'felix', 'mei', 'amara', 'recruit-0']);
+    const moved = swapPlaces(five, 1, 4);
+    expect(dismiss(moved, 'mei').lineUp).toEqual(['rowan', 'recruit-0', 'amara', 'felix']);
+    expect(dismiss(moved, 'nobody')).toBe(moved);
+  });
+
+  it('never changes what happens to anyone, or what it is worth', () => {
+    let state = rich;
+    while (state.students.length < MAX_TEAM) state = hire(state);
+    const moved = swapPlaces(swapPlaces(swapPlaces(state, 0, 9), 3, 4), 1, 8);
+    expect(moved.students).toBe(state.students);
+    expect(judgePerformance(routine, moved.students, 5)).toEqual(judgePerformance(routine, state.students, 5));
+    const result = judgePerformance(routine, state.students, 5);
+    const [a, b] = [settleCompetition(state, COMPETITIONS[0], result), settleCompetition(moved, COMPETITIONS[0], result)];
+    expect(b.reward).toEqual(a.reward);
+    expect(b.state.students).toEqual(a.state.students);
+    expect(b.state.lineUp).toEqual(moved.lineUp);
+  });
+
+  it('always has everyone in it once, through any amount of swapping, hiring and leaving', () => {
+    const rng = createRng(8);
+    const pick = (n: number) => Math.floor(rng() * n);
+    let s = rich;
+    for (let i = 0; i < 400; i++) {
+      const size = s.students.length;
+      const roll = rng();
+      s = roll < 0.6 ? swapPlaces(s, pick(size), pick(size)) : roll < 0.82 ? hire({ ...s, money: 1e6 }) : dismiss(s, s.students[pick(size)].id);
+      expect([...s.lineUp].sort()).toEqual(s.students.map((d) => d.id).sort());
+    }
+    expect(read(JSON.parse(serialise(s))).lineUp).toEqual(s.lineUp);
+  });
+
+  it('stands an older save where it always stood, and mends a damaged line-up', () => {
+    for (const text of [oldSave, secondSave]) expect(parseSave(text, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!.lineUp).toEqual(['amara', 'felix', 'mei', 'rowan']);
+    const students = ['mei', 'recruit-3', 'felix'].map((id) => ({ id }));
+    expect(read({ students }).lineUp).toEqual(['mei', 'recruit-3', 'felix']);
+    expect(read({ students, lineUp: ['felix', 'ghost', 'felix', 7, 'mei'] }).lineUp).toEqual(['felix', 'mei', 'recruit-3']);
+    expect(read({ students, lineUp: 'felix' }).lineUp).toEqual(['mei', 'recruit-3', 'felix']);
+  });
+});
+
 describe('team size and the score', () => {
   const of = (...levels: number[]): Student[] => levels.map((l, i) => ({ ...team(l)[0], id: `s${i}` }));
   const best = (students: readonly Student[]) => {
@@ -591,7 +647,7 @@ describe('saving', () => {
     const state = parseSave(secondSave, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
     const { version, savedRoutines, ...same } = old;
     expect(version).toBe(2);
-    expect(state).toEqual({ ...same, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
+    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
     expect(savedRoutines).toHaveLength(2);
     expect(isChanged(state)).toBe(false);
     expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS, TRACK_IDS)).toEqual(state);

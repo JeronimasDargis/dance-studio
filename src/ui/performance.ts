@@ -1,6 +1,6 @@
 import type { PerformanceResult } from '../core/scoring';
 import { timingGrade } from '../core/timing';
-import { teamProfiles } from '../core/team';
+import { teamProfiles, whoStandsWhere } from '../core/team';
 import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
@@ -31,7 +31,13 @@ const TAG_BEATS = 1.9;
 
 export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
-  const team = teamProfiles(app.state);
+  // The results list dancers in the order they joined. From here on everything goes by where they stand,
+  // so neighbours tip opposite ways when they fall, whoever they are.
+  const order = whoStandsWhere(app.state);
+  const placed = <T>(list: readonly T[]) => order.map((i) => list[i]);
+  const team = placed(teamProfiles(app.state));
+  const moves = result.moves.map((m) => ({ ...m, outcomes: placed(m.outcomes), timing: placed(m.timing) }));
+  const endingTiming = placed(result.endingTiming);
   const spots = formation(team.length);
   /** Extra room this team needs on each side, compared with four dancers. */
   const wider = reach(spots) - reach(formation(4));
@@ -41,9 +47,9 @@ export function performanceScreen(app: App, show: Show): Screen {
   const ending = getEnding(show.ending);
   const track = getTrack(show.track);
   const director = new Director(
-    result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
+    moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
     spots,
-    { clip: getEndingClip(ending.id), timing: result.endingTiming },
+    { clip: getEndingClip(ending.id), timing: endingTiming },
     result.seed,
   );
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -159,7 +165,7 @@ export function performanceScreen(app: App, show: Show): Screen {
         }
 
         while (scored < result.moves.length && now >= director.judgedBeat(scored)) {
-          const { total: points, timing } = result.moves[scored];
+          const { total: points, timing } = moves[scored];
           showTiming(timing);
           total += points;
           score.textContent = total.toLocaleString('en-GB');
@@ -169,7 +175,7 @@ export function performanceScreen(app: App, show: Show): Screen {
         }
         if (!endingShown && now >= director.endingJudged) {
           endingShown = true;
-          showTiming(result.endingTiming);
+          showTiming(endingTiming);
         }
 
         spots.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));
@@ -182,7 +188,7 @@ export function performanceScreen(app: App, show: Show): Screen {
         tags.forEach((tag, i) => {
           // Each label appears when that dancer's own mistake happens, early or late.
           const since = latest < 0 ? -1 : director.ownBeat(i, now) - director.cruxBeat(latest);
-          const outcome = since >= 0 && since < TAG_BEATS ? result.moves[latest].outcomes[i] : 'clean';
+          const outcome = since >= 0 && since < TAG_BEATS ? moves[latest].outcomes[i] : 'clean';
           tag.hidden = outcome === 'clean';
           if (outcome === 'clean') return;
           tag.className = `mistake-tag ${outcome}`;

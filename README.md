@@ -1,6 +1,6 @@
 # Dance Studio
 
-A browser game. You own a dance studio that opens with four students and can grow to ten. Put moves in order to make a routine, pick a pose to finish on, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
+A browser game. You own a dance studio that opens with four students and can grow to ten. Choose who stands where, put moves in order to make a routine, pick a pose to finish on, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
 
 Everything runs in the browser. There is no server, and progress is saved in the browser's local storage.
 
@@ -61,6 +61,14 @@ A player who trains wins the final after about 30 competitions with four dancers
 A studio opens with four dancers. It can hire up to ten, each a complete beginner who costs more than the last, and let any but the last one go. Leaving is for good: no refund, and the same person never comes back. Everyone in the team performs.
 
 `src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a colour with the team. `src/dance/formation.ts` says where each team size stands: two rows up to six dancers and three from seven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
+
+### The line-up
+
+The plan beside the studio view shows the stage from above, with the audience at the bottom. Drag one dancer onto another, or choose one and then the other, and they change places. By keyboard, the arrow keys move around the plan, Enter picks a dancer and swaps, and Escape stops. The formation itself never changes, only who fills each place.
+
+There is one line-up for the whole team. It is used in every rehearsal and competition and saved with the rest of the player's progress. A hire takes the place that opens on the audience's right. When someone leaves, the others close up in the same order. Saves from before there was a line-up have everyone where they always stood.
+
+Position is only for looks. `lineUp` in the game state is a list of ids by place, kept apart from `students`, whose order the dice follow. The same performance therefore gives each dancer the same result wherever they stand. `src/ui/lineUp.ts` draws the plan.
 
 ## Tricks and steps
 
