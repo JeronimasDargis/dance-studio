@@ -9,7 +9,8 @@ import { ENDING_HIT, ENDING_HOLD, ENDINGS, getEndingClip } from '../src/data/end
 import { getClip, getMove, MOVES } from '../src/data/moves';
 import { BODY } from '../src/dance/body';
 import { newSample, spotting } from '../src/dance/clip';
-import { COUNT_IN, Director, FORMATION, newPlacement, type Placement } from '../src/dance/director';
+import { COUNT_IN, Director, newPlacement, type Placement } from '../src/dance/director';
+import { formation, reach } from '../src/dance/formation';
 import { flatten, POSE_SIZE } from '../src/dance/pose';
 import { NEUTRAL } from '../src/dance/poses';
 import { Skeleton } from '../src/dance/skeleton';
@@ -17,6 +18,7 @@ import clean from './fixtures/clean.json';
 import tricks from './fixtures/tricks.json';
 
 const skeleton = new Skeleton();
+const FORMATION = formation(4);
 const v = new Vector3();
 
 function stand(p: Placement): Skeleton {
@@ -477,5 +479,51 @@ describe('a full performance', () => {
       }
       expect(biggest, outcome).toBeGreaterThan(0.35);
     }
+  });
+});
+
+describe.each([1, 2, 3, 5, 6, 7, 8, 9, 10])('a team of %i', (size) => {
+  const spots = formation(size);
+
+  it('stands in a tidy, centred formation with nobody hidden behind another', () => {
+    expect(spots).toHaveLength(size);
+    expect(Math.abs(spots.reduce((sum, s) => sum + s.x, 0) / size)).toBeLessThan(0.05);
+    /** How far across the picture they appear, from a camera 15 metres away. */
+    const seen = (s: { x: number; z: number }) => (s.x * 15) / (15 - s.z);
+    expect(reach(spots)).toBeLessThan(4.5);
+    spots.forEach((a, i) => spots.slice(0, i).forEach((b) => {
+      // A body is about 0.3 metres wide.
+      expect(Math.abs(seen(a) - seen(b))).toBeGreaterThan(0.5);
+      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(1.7);
+      if (a.z === b.z) expect(Math.abs(a.x - b.x)).toBeGreaterThan(2.7);
+    }));
+  });
+
+  it('never bumps into itself or leaves the stage, even as beginners making every mistake', () => {
+    let closest = Infinity;
+    let widest = 0;
+    for (let seed = 0; seed < 5; seed++) {
+      const rng = createRng(seed + size * 100);
+      const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+      let late = spots.map(() => 0);
+      const roll = () => (late = late.map((l) => rollTiming(1, l, rng)));
+      const steps = Array.from({ length: 10 }, () => ({ clip: getClip(pick(MOVES).id), outcomes: spots.map(() => pick(OUTCOMES)), timing: roll() }));
+      const director = new Director(steps, spots, { clip: getEndingClip(ENDINGS[seed].id), timing: roll() }, seed);
+      const out = newPlacement();
+      for (let beat = 0; beat <= director.totalBeats; beat += 0.2) {
+        const bodies = spots.map((_, i) => {
+          const body = stand(director.place(i, beat, out));
+          expect(lowest(body)).toBeGreaterThan(-0.002);
+          widest = Math.max(widest, Math.abs(out.x));
+          return { x: out.x, z: out.z, points: points(body) };
+        });
+        bodies.forEach((a, i) => bodies.slice(0, i).forEach((b) => {
+          if (Math.hypot(a.x - b.x, a.z - b.z) > 2.4) return;
+          for (const p of a.points) for (const q of b.points) closest = Math.min(closest, p.distanceTo(q));
+        }));
+      }
+    }
+    expect(closest).toBeGreaterThan(0.2);
+    expect(widest).toBeLessThan(reach(spots) + 3.6);
   });
 });

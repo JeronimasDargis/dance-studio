@@ -1,10 +1,11 @@
 import { skillLevel, type CompetitionReward, type GameState } from '../core/progression';
 import type { PerformanceResult } from '../core/scoring';
+import { teamProfiles } from '../core/team';
 import { timingGrade } from '../core/timing';
 import { OUTCOMES, SKILLS, type Outcome } from '../core/types';
+import type { StudentProfile } from '../data/students';
 import { COMPETITIONS, type Venue } from '../data/competitions';
 import { getMove } from '../data/moves';
-import { STUDENTS } from '../data/students';
 import type { App, Screen } from './app';
 import { h, money, plural, points } from './dom';
 import { MEDAL_NAMES, OUTCOME_MARKS, OUTCOME_NAMES, SKILL_NAMES, TIMING_NAMES } from './labels';
@@ -18,14 +19,15 @@ export interface Settled {
 
 /** Results of a competition, or of a rehearsal when nothing was settled. */
 export function resultsScreen(app: App, result: PerformanceResult, settled: Settled | null): Screen {
+  const team = teamProfiles(settled?.before ?? app.state);
   return {
     element: h(
       'main',
       { class: 'results' },
       settled ? competitionHead(result, settled) : rehearsalHead(result),
-      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result), key()),
-      h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), timingTable(result)),
-      settled && h('section', { class: 'panel', 'aria-labelledby': 'xp-title' }, h('h2', { id: 'xp-title' }, 'Experience earned'), xpTable(settled)),
+      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key()),
+      h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), timingTable(result, team)),
+      settled && h('section', { class: 'panel', 'aria-labelledby': 'xp-title' }, h('h2', { id: 'xp-title' }, 'Experience earned'), xpTable(settled, team)),
       h(
         'div',
         { class: 'actions' },
@@ -80,7 +82,7 @@ function competitionHead(result: PerformanceResult, { venue, reward }: Settled):
   );
 }
 
-function mistakesTable(result: PerformanceResult): HTMLElement {
+function mistakesTable(result: PerformanceResult, team: readonly StudentProfile[]): HTMLElement {
   return h(
     'div',
     { class: 'scroll', tabindex: '0', role: 'group', 'aria-label': 'Results for each move' },
@@ -95,7 +97,7 @@ function mistakesTable(result: PerformanceResult): HTMLElement {
       h(
         'tbody',
         {},
-        STUDENTS.map((s, i) =>
+        team.map((s, i) =>
           h(
             'tr',
             {},
@@ -114,7 +116,7 @@ const mark = (o: Outcome) => h('span', { class: `mark ${o}`, title: OUTCOME_NAME
 const key = () => h('p', { class: 'key', 'aria-hidden': 'true' }, OUTCOMES.map((o) => h('span', {}, mark(o), OUTCOME_NAMES[o])));
 
 /** Who was early, late or on the beat, drawn as a mark either side of a centre line. */
-function timingTable(result: PerformanceResult): HTMLElement {
+function timingTable(result: PerformanceResult, team: readonly StudentProfile[]): HTMLElement {
   const timings = [...result.moves.map((m) => m.timing), result.endingTiming];
   return h(
     'div',
@@ -133,7 +135,7 @@ function timingTable(result: PerformanceResult): HTMLElement {
         h(
           'tbody',
           {},
-          STUDENTS.map((s, i) =>
+          team.map((s, i) =>
             h(
               'tr',
               {},
@@ -157,9 +159,9 @@ function timingTable(result: PerformanceResult): HTMLElement {
   );
 }
 
-function xpTable({ reward, before }: Settled): HTMLElement {
+function xpTable({ reward, before }: Settled, team: readonly StudentProfile[]): HTMLElement {
   let raised = 0;
-  const rows = STUDENTS.map((s, i) =>
+  const rows = team.map((s, i) =>
     h(
       'tr',
       {},

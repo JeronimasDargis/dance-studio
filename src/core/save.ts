@@ -1,11 +1,12 @@
-import { STUDENTS } from '../data/students';
+import { findProfile, STUDENTS } from '../data/students';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
 import { cleanName, findSaved } from './savedRoutines';
+import { MAX_TEAM } from './team';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is on the team. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -13,6 +14,7 @@ export function newGame(seed: number): GameState {
   return {
     money: STARTING_MONEY,
     students: STUDENTS.map((s) => ({ id: s.id, xp: { ...s.startingXp } })),
+    recruitsMet: 0,
     routine: [],
     ending: DEFAULT_ENDING,
     track: DEFAULT_TRACK,
@@ -57,14 +59,19 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   if (!isObject(raw) || ![1, 2, 3, VERSION].includes(raw.version as number)) return null;
   const fresh = newGame(count(raw.seed, 1));
   const savedStudents = Array.isArray(raw.students) ? raw.students.filter(isObject) : [];
-  const students = fresh.students.map((student): Student => {
-    const saved = savedStudents.find((s) => s.id === student.id);
+  // Until version 4 every team was the first four.
+  const four = (raw.version as number) < 4;
+  const ids = four ? STUDENTS.map((s) => s.id) : [...new Set(savedStudents.map((s) => String(s.id)))].filter((id) => findProfile(id)).slice(0, MAX_TEAM);
+  const readStudent = (id: string): Student => {
+    const saved = savedStudents.find((s) => s.id === id);
     const xp = isObject(saved?.xp) ? saved.xp : {};
-    const read = { ...student.xp };
-    for (const skill of SKILLS) read[skill] = count(xp[skill], student.xp[skill], MAX_XP);
-    if (saved && xp.timing === undefined) read.timing = startingTiming(read, student.xp.timing);
-    return { id: student.id, xp: read };
-  });
+    const read = { ...findProfile(id)!.startingXp };
+    const least = read.timing;
+    for (const skill of SKILLS) read[skill] = count(xp[skill], read[skill], MAX_XP);
+    if (saved && xp.timing === undefined) read.timing = startingTiming(read, least);
+    return { id, xp: read };
+  };
+  const students = ids.length ? ids.map(readStudent) : fresh.students;
   const medals: Record<string, Medal> = {};
   if (isObject(raw.medals)) {
     for (const [id, medal] of Object.entries(raw.medals)) {
@@ -86,6 +93,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   return {
     money: count(raw.money, fresh.money),
     students,
+    recruitsMet: count(raw.recruitsMet, 0, 999_999),
     routine: readMoves(raw.routine),
     ending: readEnding(raw.ending),
     track: readTrack(raw.track),

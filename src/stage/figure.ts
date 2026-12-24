@@ -158,6 +158,17 @@ export class Figure {
           add(neck, new SphereGeometry(0.047, 12, 10), hair, [Math.cos(a) * r * 0.105, 0.135 + y * 0.105, z * 0.105 - 0.015]);
         }
         break;
+      case 'bob':
+        // Falls to the jaw at the back and sides.
+        add(neck, new SphereGeometry(0.122, 26, 16, Math.PI * 0.94, Math.PI * 1.12, Math.PI * 0.3, Math.PI * 0.42), hair, [0, 0.1, -0.012], [0.98, 1.12, 0.98]).rotation.y = 0;
+        for (const side of [1, -1]) add(neck, new CapsuleGeometry(0.03, 0.08, 6, 12), hair, [side * 0.1, 0.085, -0.01], [0.6, 1, 1.3]);
+        add(neck, new CapsuleGeometry(0.05, 0.1, 6, 14), hair, [0, 0.08, -0.085], [1.7, 1, 0.7], Math.PI / 2);
+        break;
+      case 'plaits':
+        for (const side of [1, -1]) {
+          [0.085, 0.045, 0.005, -0.03].forEach((y, i) => add(neck, new SphereGeometry(0.027 - i * 0.003, 12, 10), hair, [side * (0.105 + i * 0.004), y, -0.035]));
+        }
+        break;
       case 'crop':
         add(neck, new SphereGeometry(0.06, 16, 12), hair, [0.015, 0.215, 0.045], [1.25, 0.6, 1]);
         break;

@@ -80,7 +80,10 @@ export interface SavedRoutine {
 
 export interface GameState {
   money: number;
+  /** The team, from the left of the stage. Everyone performs. */
   students: Student[];
+  /** How many people have come looking for a place so far, so nobody who left comes back. */
+  recruitsMet: number;
   /** The routine being worked on: move ids, in order. */
   routine: string[];
   /** The pose the routine finishes on: an ending id. */

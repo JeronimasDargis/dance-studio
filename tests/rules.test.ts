@@ -13,6 +13,8 @@ import { judgePerformance, likelyScore, movePoints, outcomeChances, OUTCOME_SHAR
 import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
+import { findProfile, recruit, STUDENTS } from '../src/data/students';
+import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, teamProfiles } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
 
@@ -415,6 +417,86 @@ describe('routine editing', () => {
   });
 });
 
+describe('the team', () => {
+  const rich = { ...newGame(1), money: 1e6 };
+  const fill = (from = rich) => {
+    let s = from;
+    while (hire(s) !== s) s = hire(s);
+    return s;
+  };
+
+  it('opens with the same four', () => {
+    expect(newGame(1).students.map((s) => s.id)).toEqual(['amara', 'felix', 'mei', 'rowan']);
+  });
+
+  it('hires a beginner for the stated price, and stops at ten or when the money runs out', () => {
+    const after = hire(rich);
+    expect(after.money).toBe(rich.money - hireCost(4));
+    expect(after.students).toHaveLength(5);
+    expect(after.students[4]).toEqual({ id: nextRecruit(rich).id, xp: { turn: 0, leap: 0, jump: 0, timing: 0 } });
+    expect(after.students.slice(0, 4)).toEqual(rich.students);
+    expect(fill().students).toHaveLength(MAX_TEAM);
+    const short = { ...rich, money: hireCost(4) - 1 };
+    expect(hire(short)).toBe(short);
+    expect(hire({ ...rich, money: hireCost(4) }).money).toBe(0);
+  });
+
+  it('lets a dancer go for good, with no refund, but never the last', () => {
+    const s = dismiss(fill(), 'mei');
+    expect(s.students).toHaveLength(9);
+    expect(s.students.some((d) => d.id === 'mei')).toBe(false);
+    expect(s.money).toBe(fill().money);
+    expect(dismiss(s, 'mei')).toBe(s);
+    let one = s;
+    for (const d of s.students) one = dismiss(one, d.id);
+    expect(one.students).toHaveLength(1);
+  });
+
+  it('keeps names, colours and people distinct through years of comings and goings', () => {
+    const rng = createRng(3);
+    const seen = new Set<string>(STUDENTS.map((s) => s.id));
+    let s = rich;
+    for (let i = 0; i < 400; i++) {
+      if (s.students.length < MAX_TEAM && rng() < 0.6) {
+        s = hire({ ...s, money: 1e6 });
+        const { id } = s.students.at(-1)!;
+        expect(seen.has(id)).toBe(false);
+        seen.add(id);
+      } else s = dismiss(s, s.students[Math.floor(rng() * s.students.length)].id);
+      const team = teamProfiles(s);
+      expect(new Set(team.map((p) => p.name)).size).toBe(team.length);
+      expect(new Set(team.map((p) => p.look.top)).size).toBe(team.length);
+    }
+  });
+
+  it('finds the same person from their id, and nobody from a made-up one', () => {
+    expect(findProfile('recruit-7')).toBe(recruit(7));
+    for (const id of ['recruit-', 'recruit--1', 'recruit-1.5', 'nobody', 'undefined']) expect(findProfile(id)).toBeUndefined();
+  });
+
+  it('performs with everyone, and teaches everyone', () => {
+    for (const team of [dismiss(dismiss(dismiss(rich, 'mei'), 'amara'), 'felix'), hire(rich), fill()]) {
+      const result = judgePerformance(['saute', 'grapevine'].map(getMove), team.students, 4);
+      for (const m of result.moves) expect([m.outcomes, m.timing, m.points].map((list) => list.length)).toEqual([0, 0, 0].map(() => team.students.length));
+      expect(result.endingTiming).toHaveLength(team.students.length);
+      const { state } = settleCompetition(team, COMPETITIONS[0], result);
+      expect(state.students.map((d) => d.id)).toEqual(team.students.map((d) => d.id));
+      expect(state.students.every((d, i) => d.xp.timing > team.students[i].xp.timing)).toBe(true);
+    }
+  });
+
+  it('is saved as it is, and repaired if damaged', () => {
+    const read = (state: object) => parseSave(JSON.stringify({ version: 4, seed: 1, ...state }), MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
+    const s = dismiss(fill(), 'felix');
+    expect(parseSave(serialise(s), MOVE_KINDS, ENDING_IDS, TRACK_IDS)).toEqual(s);
+    const xp = { turn: 5, leap: 5, jump: 5, timing: 5 };
+    const damaged = read({ students: [{ id: 'mei', xp }, { id: 'mei', xp }, { id: 'ghost', xp }, { id: 'recruit-2' }, 4] });
+    expect(damaged.students).toEqual([{ id: 'mei', xp }, { id: 'recruit-2', xp: { turn: 0, leap: 0, jump: 0, timing: 0 } }]);
+    expect(read({ students: [] }).students).toEqual(newGame(1).students);
+    expect(read({ students: Array.from({ length: 30 }, (_, i) => ({ id: `recruit-${i}`, xp })) }).students).toHaveLength(MAX_TEAM);
+  });
+});
+
 describe('saving', () => {
   it('survives a round trip', () => {
     const state = { ...newGame(12), money: 345, routine: ['saute', 'saute'], ending: 'low-kneel', routineName: 'Twice', savedRoutines: [{ name: 'Twice', moves: ['saute', 'saute'], ending: 'layback', track: 'pop' }], track: 'classical', medals: { village: 'silver' as const }, competitionsDanced: 3 };
@@ -443,7 +525,7 @@ describe('saving', () => {
     const state = parseSave(secondSave, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
     const { version, savedRoutines, ...same } = old;
     expect(version).toBe(2);
-    expect(state).toEqual({ ...same, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
+    expect(state).toEqual({ ...same, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
     expect(savedRoutines).toHaveLength(2);
     expect(isChanged(state)).toBe(false);
     expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS, TRACK_IDS)).toEqual(state);

@@ -3,19 +3,12 @@ import { createRng, mixSeed } from '../core/rng';
 import type { Outcome } from '../core/types';
 import { makeClip, newSample, type Clip, type Sample } from './clip';
 import { bend, spoil, type Flaw } from './flaws';
+import { formation, type Spot } from './formation';
 import { applyStumble, applyWobble, FALLEN_BACK, FALLEN_FORWARD, WOBBLE_LEAD } from './mistakes';
 import { AT, blend, smooth, type FlatPose } from './pose';
 import { floorHeight, Skeleton } from './skeleton';
 
 export const COUNT_IN = 4;
-
-/** Two staggered rows, far enough apart for a full split without touching. */
-export const FORMATION: readonly { x: number; z: number }[] = [
-  { x: -2.4, z: 1.05 },
-  { x: -0.8, z: -1.15 },
-  { x: 0.8, z: 1.05 },
-  { x: 2.4, z: -1.15 },
-];
 
 /** Beats from the end of the last move by which everyone has settled into their timing for the ending. */
 const GATHER = 2;
@@ -92,7 +85,7 @@ export class Director {
 
   constructor(
     steps: readonly RoutineStep[],
-    private readonly formation: readonly { x: number; z: number }[] = FORMATION,
+    private readonly spots: readonly Spot[] = formation(4),
     private readonly ending?: RoutineEnding,
     /** Varies which way and when mistakes go wrong. */
     seed = 0,
@@ -111,8 +104,8 @@ export class Director {
     this.hitBeat = start + (ending?.clip.accent ?? 0);
     this.totalBeats = start + (ending?.clip.beats ?? 0);
     this.endCentre = centre;
-    this.mistakes = this.segments.map((_, i) => formation.map((_, dancer) => this.plan(i, dancer, seed)));
-    this.lateness = formation.map((_, dancer) => [
+    this.mistakes = this.segments.map((_, i) => spots.map((_, dancer) => this.plan(i, dancer, seed)));
+    this.lateness = spots.map((_, dancer) => [
       { beat: COUNT_IN - 1, late: 0 },
       ...this.segments.flatMap(({ start: at, clip, timing }) => {
         const late = timing?.[dancer] ?? 0;
@@ -174,7 +167,7 @@ export class Director {
 
   /** How late each dancer hits the ending. */
   get endingTiming(): readonly number[] {
-    return this.ending?.timing ?? this.formation.map(() => 0);
+    return this.ending?.timing ?? this.spots.map(() => 0);
   }
 
   /** Centre of the group, for the camera. */
@@ -208,7 +201,7 @@ export class Director {
 
   place(dancer: number, musicBeat: number, out: Placement): Placement {
     const beat = this.ownBeat(dancer, musicBeat);
-    const spot = this.formation[dancer];
+    const spot = this.spots[dancer];
     const base = this.base(beat, this.sample);
     let { x, z, yaw } = base;
     let lurch = 0;

@@ -7,17 +7,20 @@ import {
 export type Backdrop = readonly [string, string];
 
 /** A bright rehearsal room: sprung wooden floor, pale wall, mirror and barre. */
-export function buildStudio(): Group {
-  const room = new Group();
-  room.add(floor('#d9b58a', '#c79f72'));
+export function buildStudio(): { group: Group; deepen(metres: number): void } {
+  const group = new Group();
+  /** Everything on the back wall. */
+  const back = new Group();
+  group.add(back);
+  group.add(floor('#d9b58a', '#c79f72'));
 
   const wall = new Mesh(new PlaneGeometry(40, 9), new MeshStandardMaterial({ color: '#cfdbe6', roughness: 1 }));
   wall.position.set(0, 4.5, -3.4);
   wall.receiveShadow = true;
-  room.add(wall);
+  back.add(wall);
   const skirting = new Mesh(new BoxGeometry(40, 0.16, 0.05), new MeshStandardMaterial({ color: '#f4f7fa' }));
   skirting.position.set(0, 0.08, -3.36);
-  room.add(skirting);
+  back.add(skirting);
 
   // Tall mirrors, suggested by a soft gradient rather than a real reflection.
   const glass = new MeshBasicMaterial({ map: gradient(['#dfeaf4', '#b4c8dc', '#cfdeea']), toneMapped: false });
@@ -27,7 +30,7 @@ export function buildStudio(): Group {
     surround.position.set(i * 2.5, 1.62, -3.37);
     const mirror = new Mesh(new PlaneGeometry(2.24, 2.44), glass);
     mirror.position.set(i * 2.5, 1.62, -3.34);
-    room.add(surround, mirror);
+    back.add(surround, mirror);
   }
 
   const wood = new MeshStandardMaterial({ color: '#a8703f', roughness: 0.5 });
@@ -35,24 +38,27 @@ export function buildStudio(): Group {
   barre.rotation.z = Math.PI / 2;
   barre.position.set(0, 1.02, -3.08);
   barre.castShadow = true;
-  room.add(barre);
+  back.add(barre);
   for (let i = -4; i <= 4; i++) {
     const bracket = new Mesh(new CylinderGeometry(0.014, 0.014, 0.28, 8), wood);
     bracket.rotation.x = Math.PI / 2;
     bracket.position.set(i * 2.5 + 1.25, 1.02, -3.22);
-    room.add(bracket);
+    back.add(bracket);
   }
 
-  room.add(new HemisphereLight('#ffffff', '#d8b894', 1.9));
+  group.add(new HemisphereLight('#ffffff', '#d8b894', 1.9));
   const sun = new DirectionalLight('#fff3e0', 2.4);
   sun.position.set(-4, 7, 6);
   shadows(sun);
-  room.add(sun);
-  return room;
+  group.add(sun);
+  return {
+    group,
+    deepen: (metres) => void (back.position.z = -metres),
+  };
 }
 
 /** A dark theatre with a lit backdrop, so every line of the body reads clearly. */
-export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): void } {
+export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): void; widen(metres: number): void } {
   const group = new Group();
   group.add(floor('#5a4038', '#4d352f'));
 
@@ -62,12 +68,14 @@ export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): 
   group.add(backdrop);
 
   const velvet = new MeshStandardMaterial({ color: '#b01c40', roughness: 0.9, side: DoubleSide });
+  const wings: { curtain: Mesh; side: number; x: number }[] = [];
   for (const side of [-1, 1]) {
     for (const [x, z] of [[6.9, -3], [7.9, -1.3], [9.2, 0.8]] as const) {
       const curtain = new Mesh(folds(3.4, 9), velvet);
       curtain.position.set(side * x, 4.5, z);
       curtain.receiveShadow = true;
       group.add(curtain);
+      wings.push({ curtain, side, x });
     }
   }
   const pelmet = new Mesh(folds(26, 6), velvet);
@@ -91,6 +99,10 @@ export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): 
       backdropMaterial.map?.dispose();
       backdropMaterial.map = gradient([top, mix(top, horizon, 0.45), horizon]);
       backdropMaterial.needsUpdate = true;
+    },
+    widen(metres) {
+      for (const { curtain, side, x } of wings) curtain.position.x = side * (x + metres);
+      backdrop.scale.x = pelmet.scale.x = 1 + metres / 9;
     },
   };
 }

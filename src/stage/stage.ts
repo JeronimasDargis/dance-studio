@@ -1,4 +1,4 @@
-import { Color, Group, NeutralToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { Color, NeutralToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import type { Placement } from '../dance/director';
 import type { StudentProfile } from '../data/students';
 import { Figure } from './figure';
@@ -21,7 +21,7 @@ export class Stage {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(28, 1, 0.1, 80);
-  private readonly studio: Group = buildStudio();
+  private readonly studio = buildStudio();
   private readonly theatre = buildTheatre();
   private readonly resize = new ResizeObserver(() => this.fit());
   private figures: Figure[] = [];
@@ -36,7 +36,7 @@ export class Stage {
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'stage-canvas';
     this.canvas.setAttribute('aria-hidden', 'true');
-    this.scene.add(this.studio, this.theatre.group);
+    this.scene.add(this.studio.group, this.theatre.group);
     this.setPlace('studio');
   }
 
@@ -50,11 +50,17 @@ export class Stage {
 
   setPlace(place: 'studio' | Backdrop): void {
     const inStudio = place === 'studio';
-    this.studio.visible = inStudio;
+    this.studio.group.visible = inStudio;
     this.theatre.group.visible = !inStudio;
     this.scene.background = new Color(inStudio ? '#cfdbe6' : '#0d0912');
     this.renderer.toneMappingExposure = inStudio ? 0.82 : 0.95;
     if (!inStudio) this.theatre.setBackdrop(place);
+  }
+
+  /** Makes room for a big team: metres added to each side of the theatre, and to the depth of the studio. */
+  setRoom(wider: number, deeper: number): void {
+    this.theatre.widen(wider);
+    this.studio.deepen(deeper);
   }
 
   setCast(cast: readonly StudentProfile[]): void {

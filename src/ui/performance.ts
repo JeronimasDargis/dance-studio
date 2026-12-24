@@ -1,16 +1,17 @@
 import type { PerformanceResult } from '../core/scoring';
 import { timingGrade } from '../core/timing';
-import { STUDENTS } from '../data/students';
+import { teamProfiles } from '../core/team';
 import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
-import { COUNT_IN, Director, FORMATION, newPlacement } from '../dance/director';
+import { COUNT_IN, Director, newPlacement } from '../dance/director';
+import { formation, reach } from '../dance/formation';
 import { player, type Tune } from '../music/player';
 import { arrange } from '../music/score';
 import { getTrack } from '../music/tracks';
 import type { Backdrop } from '../stage/scenery';
 import type { App, Screen } from './app';
 import { announce, h, points } from './dom';
-import { OUTCOME_NAMES } from './labels';
+import { OUTCOME_MARKS, OUTCOME_NAMES } from './labels';
 import { muteButton, volumeSlider } from './sound';
 
 export interface Show {
@@ -30,21 +31,28 @@ const TAG_BEATS = 1.9;
 
 export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
+  const team = teamProfiles(app.state);
+  const spots = formation(team.length);
+  /** Extra room this team needs on each side, compared with four dancers. */
+  const wider = reach(spots) - reach(formation(4));
+  const crowded = team.length > 6;
+  // The front of three rows is nearer the camera, so it needs a little more.
+  const width = Math.max(6.4, 9.2 + wider * 2 + (crowded ? 1.4 : 0));
   const ending = getEnding(show.ending);
   const track = getTrack(show.track);
   const director = new Director(
     result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
-    FORMATION,
+    spots,
     { clip: getEndingClip(ending.id), timing: result.endingTiming },
     result.seed,
   );
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const tags = STUDENTS.map(() => h('span', { class: 'mistake-tag', hidden: true }));
+  const tags = team.map(() => h('span', { class: 'mistake-tag', hidden: true }));
   const score = h('output', { class: 'score-number' }, '0');
   const gain = h('span', { class: 'score-gain', 'aria-hidden': 'true' });
   // One dot per dancer, left of the line when early and right of it when late.
-  const dots = STUDENTS.map((s) => h('i', { hidden: true, style: `background:${s.look.top}` }));
+  const dots = team.map((s, i) => h('i', { hidden: true, style: `background:${s.look.top};top:${(-0.1 + (0.98 * i) / Math.max(1, team.length - 1)).toFixed(2)}rem` }));
   const inTime = h('span', { class: 'meter-note' }, ' ');
   const meter = h('div', { class: 'meter', 'aria-hidden': 'true' }, h('span', { class: 'meter-ends' }, h('span', {}, 'Early'), h('span', {}, 'Late')), h('div', { class: 'meter-line' }, dots), inTime);
   const current = h('p', { class: 'now-move', 'aria-live': 'polite' }, 'Get ready');
@@ -106,7 +114,9 @@ export function performanceScreen(app: App, show: Show): Screen {
     start() {
       app.stage.mount(view);
       app.stage.setPlace(show.backdrop ?? 'studio');
-      app.stage.setCast(STUDENTS);
+      app.stage.setCast(team);
+      // Three rows deep needs the studio wall further back.
+      app.stage.setRoom(Math.max(0, wider), crowded ? 1.4 : 0);
       const placement = newPlacement();
       // Start in either half of the tune, so it is not the same eight bars every time.
       const startBar = result.score % 2 ? track.bars / 2 : 0;
@@ -162,11 +172,11 @@ export function performanceScreen(app: App, show: Show): Screen {
           showTiming(result.endingTiming);
         }
 
-        FORMATION.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));
+        spots.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));
         const centre = director.centreAt(now) * 0.9;
         // Reduced motion: hold the camera still and stand further back instead.
         camera = calm ? 0 : camera + (centre - camera) * Math.min(1, seconds * 3);
-        app.stage.render({ x: camera, y: 1.22, width: calm ? 10.6 : 9.2, height: 4.4, from: 1.75 });
+        app.stage.render({ x: camera, y: 1.22, width: calm ? width + 1.4 : width, height: 4.4, from: crowded ? 3.3 : 1.75 });
 
         const latest = director.segments.findLastIndex((_, i) => now >= director.cruxBeat(i) - 0.5);
         tags.forEach((tag, i) => {
@@ -176,7 +186,7 @@ export function performanceScreen(app: App, show: Show): Screen {
           tag.hidden = outcome === 'clean';
           if (outcome === 'clean') return;
           tag.className = `mistake-tag ${outcome}`;
-          tag.textContent = `${STUDENTS[i].name}: ${OUTCOME_NAMES[outcome].toLowerCase()}`;
+          tag.textContent = crowded ? `${team[i].name} ${OUTCOME_MARKS[outcome]}` : `${team[i].name}: ${OUTCOME_NAMES[outcome].toLowerCase()}`;
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
         });

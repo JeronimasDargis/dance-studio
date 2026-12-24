@@ -1,18 +1,27 @@
 import { MAX_LEVEL, skillLevel, train, trainingCost } from '../core/progression';
-import { SKILLS, type Skill } from '../core/types';
-import { STUDENTS } from '../data/students';
+import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, teamProfiles } from '../core/team';
+import { SKILLS, type Skill, type Student } from '../core/types';
+import { getProfile } from '../data/students';
 import { idle, newPlacement } from '../dance/director';
 import { floorHeight } from '../dance/skeleton';
 import type { App, Screen } from './app';
 import { announce, h, money, plural, refill } from './dom';
 import { SKILL_NAMES } from './labels';
 
-const SPACING = 1.5;
+/** Up to this many stand in one line. More than that and they stand in two. */
+const ONE_LINE = 5;
 
 export function studioScreen(app: App): Screen {
-  const tags = STUDENTS.map((s) => h('span', { class: 'name-tag' }, s.name));
-  const room = h('div', { class: 'studio-view' }, tags);
-  const cards = h('ul', { class: 'students' });
+  let team = teamProfiles(app.state);
+  let tags: HTMLElement[] = [];
+  /** The dancer the player is being asked about removing. */
+  let leaving: string | null = null;
+
+  const names = h('div', {});
+  const room = h('div', { class: 'studio-view' }, names);
+  const cards = h('ul', { class: 'students', on: { keydown: moveBetweenClasses } });
+  const joining = h('section', { class: 'joining', 'aria-labelledby': 'joining-title' });
+  const heading = h('h1', { id: 'students-title' });
   const element = h(
     'main',
     { class: 'studio' },
@@ -20,12 +29,8 @@ export function studioScreen(app: App): Screen {
     h(
       'section',
       { class: 'studio-body', 'aria-labelledby': 'students-title' },
-      h(
-        'div',
-        { class: 'section-head' },
-        h('h1', { id: 'students-title' }, 'Your students'),
-        h('p', {}, 'Book a class to raise one skill. Turns, leaps and jumps mean fewer mistakes. Timing keeps everyone on the beat.'),
-      ),
+      h('div', { class: 'section-head' }, heading, h('p', {}, 'Book a class to raise one skill. Turns, leaps and jumps mean fewer mistakes. Timing keeps everyone on the beat.')),
+      joining,
       cards,
     ),
   );
@@ -35,25 +40,113 @@ export function studioScreen(app: App): Screen {
     app.update(train(before, id, type));
     if (app.state === before) return;
     const student = app.state.students.find((s) => s.id === id)!;
-    const name = STUDENTS.find((s) => s.id === id)!.name;
-    announce(`${name} trained ${SKILL_NAMES[type].toLowerCase()}, now level ${Math.floor(skillLevel(student.xp[type]))}. ${money(app.state.money)} left.`);
+    announce(`${getProfile(id).name} trained ${SKILL_NAMES[type].toLowerCase()}, now level ${Math.floor(skillLevel(student.xp[type]))}. ${money(app.state.money)} left.`);
     draw();
   };
+  const take = () => {
+    const before = app.state;
+    app.update(hire(before));
+    if (app.state === before) return;
+    const { students } = app.state;
+    announce(`${getProfile(students.at(-1)!.id).name} joined. You have ${plural(students.length, 'dancer')} and ${money(app.state.money)} left.`);
+    lineUp();
+    // The hire button goes once the team is full, so give the focus somewhere to land.
+    draw(students.length >= MAX_TEAM ? `remove-${students.at(-1)!.id}` : undefined);
+  };
+  const ask = (id: string | null, focusKey: string) => {
+    leaving = id;
+    draw(focusKey);
+  };
+  const letGo = (id: string) => {
+    const at = app.state.students.findIndex((s) => s.id === id);
+    app.update(dismiss(app.state, id));
+    leaving = null;
+    const { students } = app.state;
+    announce(`${getProfile(id).name} has left. You have ${plural(students.length, 'dancer')}.`);
+    lineUp();
+    draw(`remove-${students[Math.min(at, students.length - 1)].id}`);
+  };
 
-  const draw = () => {
-    refill(
-      cards,
-      STUDENTS.map((profile, i) => {
-        const student = app.state.students[i];
-        return h(
-          'li',
-          { class: 'student' },
-          h('h2', {}, h('i', { class: 'swatch', style: `background:${profile.look.top}` }), profile.name),
-          h('p', { class: 'student-note' }, profile.note),
-          SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, profile.id, profile.name, book)),
-        );
-      }),
+  const draw = (focusKey?: string) => {
+    const { students } = app.state;
+    heading.textContent = students.length === 1 ? 'Your only dancer' : `Your ${students.length} dancers`;
+    refill(joining, joinPanel());
+    cards.classList.toggle('many', students.length > 4);
+    refill(cards, students.map(card), focusKey);
+  };
+
+  function joinPanel() {
+    const { students, money: funds } = app.state;
+    if (students.length >= MAX_TEAM) return [h('div', {}, h('h2', { id: 'joining-title' }, 'The team is full'), h('p', {}, `${MAX_TEAM} dancers is the most a studio can have.`))];
+    const next = nextRecruit(app.state);
+    const cost = hireCost(students.length);
+    const short = cost > funds;
+    return [
+      h('div', {}, h('h2', { id: 'joining-title' }, h('i', { class: 'swatch', style: `background:${next.look.top}` }), `${next.name} wants to join`), h('p', {}, `${next.note}. A beginner, level 1 in every skill.`)),
+      h(
+        'button',
+        {
+          class: 'primary',
+          'data-key': 'hire',
+          'aria-disabled': short ? 'true' : undefined,
+          title: short ? `You need ${money(cost - funds)} more` : undefined,
+          on: {
+            // Holding Enter down must not hire a whole queue.
+            keydown: (e) => e.repeat && e.preventDefault(),
+            click: () => (short ? announce(`Not enough money. ${plural(cost - funds, 'more pound')} needed.`) : take()),
+          },
+        },
+        `Hire ${next.name} for ${money(cost)}`,
+      ),
+    ];
+  }
+
+  function card(student: Student) {
+    const { id } = student;
+    const { name, note, look } = getProfile(id);
+    const last = app.state.students.length <= MIN_TEAM;
+    const going = leaving === id;
+    const removeButton = () =>
+      h(
+        'button',
+        {
+          class: 'quiet',
+          'data-key': `remove-${id}`,
+          'aria-label': `Remove ${name} from the team`,
+          'aria-disabled': last ? 'true' : undefined,
+          title: last ? 'A studio needs at least one dancer' : undefined,
+          on: { click: () => (last ? announce('A studio needs at least one dancer.') : ask(id, `keep-${id}`)) },
+        },
+        'Remove',
+      );
+    const question = () =>
+      h(
+        'div',
+        { class: 'leaving', role: 'group', 'aria-label': `Remove ${name}?`, on: { keydown: (e) => void (e.key === 'Escape' && ask(null, `remove-${id}`)) } },
+        h('p', {}, `Remove ${name}? They leave for good, with everything they have learned, and there is no refund.`),
+        h(
+          'div',
+          { class: 'actions' },
+          h('button', { class: 'secondary', 'data-key': `keep-${id}`, on: { click: () => ask(null, `remove-${id}`) } }, `Keep ${name}`),
+          h('button', { class: 'quiet', on: { click: () => letGo(id) } }, `Remove ${name}`),
+        ),
+      );
+    return h(
+      'li',
+      { class: 'student' },
+      h('div', { class: 'student-head' }, h('h2', {}, h('i', { class: 'swatch', style: `background:${look.top}` }), name), !going && removeButton()),
+      going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book)))],
     );
+  }
+
+  /** Puts the current team on the floor. */
+  const lineUp = () => {
+    team = teamProfiles(app.state);
+    app.stage.setCast(team);
+    app.stage.setRoom(0, 0);
+    tags = team.map((s) => h('span', { class: 'name-tag' }, s.name));
+    names.className = team.length > ONE_LINE ? 'names many' : 'names';
+    names.replaceChildren(...tags);
   };
   draw();
 
@@ -62,20 +155,24 @@ export function studioScreen(app: App): Screen {
     start() {
       app.stage.mount(room);
       app.stage.setPlace('studio');
-      app.stage.setCast(STUDENTS);
-      const placements = STUDENTS.map(() => newPlacement());
+      lineUp();
+      const placement = newPlacement();
       let time = 0;
       app.animate((seconds) => {
         time += seconds;
-        placements.forEach((p, i) => {
-          idle(p.pose, time, i);
-          p.x = (i - (STUDENTS.length - 1) / 2) * SPACING;
-          p.z = i % 2 ? -0.35 : 0;
-          p.yaw = p.x * -5;
-          p.y = floorHeight(p.pose);
-          app.stage.place(i, p);
+        const twoLines = team.length > ONE_LINE;
+        const spacing = twoLines ? 0.92 : 1.5;
+        team.forEach((_, i) => {
+          idle(placement.pose, time, i);
+          placement.x = (i - (team.length - 1) / 2) * spacing;
+          placement.z = i % 2 ? (twoLines ? -0.8 : -0.35) : 0;
+          placement.yaw = placement.x * -5;
+          // Distance draws the back line in towards the middle, so spread it out again.
+          if (twoLines && i % 2) placement.x *= 1.1;
+          placement.y = floorHeight(placement.pose);
+          app.stage.place(i, placement);
         });
-        app.stage.render({ x: 0, y: 0.95, width: SPACING * 4.3, height: 2.55, from: 1.35 });
+        app.stage.render({ x: 0, y: 0.95, width: Math.max(4.6, spacing * (team.length + 0.3)), height: 2.55, from: twoLines ? 1.9 : 1.35 });
         tags.forEach((tag, i) => {
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
@@ -83,6 +180,18 @@ export function studioScreen(app: App): Screen {
       });
     },
   };
+}
+
+/** Arrow keys move between classes: up and down through the team, left and right through one dancer's skills. */
+function moveBetweenClasses(e: KeyboardEvent): void {
+  const [down, across] = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key] ?? [0, 0];
+  const from = (e.target as HTMLElement).closest<HTMLElement>('.train');
+  if (!from || (!down && !across)) return;
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.train')];
+  const near = all.filter((b) => (down ? b.dataset.skill === from.dataset.skill : b.dataset.student === from.dataset.student));
+  const to = near[near.indexOf(from) + down + across];
+  e.preventDefault();
+  to?.focus();
 }
 
 function skillRow(funds: number, xp: number, type: Skill, id: string, name: string, book: (id: string, type: Skill) => void): HTMLElement {
@@ -109,6 +218,8 @@ function skillRow(funds: number, xp: number, type: Skill, id: string, name: stri
           {
             class: 'train',
             'data-key': `train-${id}-${type}`,
+            'data-student': id,
+            'data-skill': type,
             'aria-disabled': short ? 'true' : undefined,
             'aria-label': `Train ${name} in ${SKILL_NAMES[type].toLowerCase()} for ${money(cost)}${short ? ', not enough money' : ''}`,
             title: short ? `You need ${money(cost - funds)} more` : undefined,

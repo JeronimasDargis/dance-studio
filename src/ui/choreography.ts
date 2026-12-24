@@ -2,10 +2,10 @@ import { skillLevel } from '../core/progression';
 import { addMove, hasRoom, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../core/routine';
 import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
 import { likelyScore, movePoints, outcomeChances } from '../core/scoring';
+import { teamProfiles } from '../core/team';
 import { MOVE_TYPES, skillFor, type MoveType } from '../core/types';
 import { ENDINGS, getEnding, getEndingClip, type EndingDefinition } from '../data/endings';
 import { getClip, getMove, MOVES, typeOf, type MoveDefinition } from '../data/moves';
-import { STUDENTS } from '../data/students';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
 import { player, type Tune } from '../music/player';
 import { arrange, beatsPerSecond, RESOLVE, type Track } from '../music/score';
@@ -25,6 +25,7 @@ export function choreographyScreen(app: App): Screen {
   let shown: MoveDefinition | EndingDefinition = getMove(app.state.routine.at(-1) ?? 'pirouette');
   let drag: Drag | null = null;
 
+  const team = teamProfiles(app.state);
   const view = h('div', { class: 'preview-view' });
   const about = h('div', { class: 'preview-about' });
   const slots = h('ol', { class: 'slots', 'aria-label': 'Your routine, in order' });
@@ -64,12 +65,12 @@ export function choreographyScreen(app: App): Screen {
     refill(about, [
       h('h2', {}, move.name, h('span', { class: `chip ${move.type}` }, TYPE_NAMES[move.type].slice(0, -1))),
       h('p', {}, move.description),
-      h('p', { class: 'preview-facts' }, `Difficulty ${move.difficulty} of 10. Worth up to ${movePoints(move.difficulty) * STUDENTS.length} points.`),
+      h('p', { class: 'preview-facts' }, `Difficulty ${move.difficulty} of 10. Worth up to ${movePoints(move.difficulty) * team.length} points.`),
       h(
         'dl',
-        { class: 'chances', 'aria-label': 'Chance of a clean go' },
+        { class: team.length > 4 ? 'chances many' : 'chances', 'aria-label': 'Chance of a clean go' },
         h('div', { class: 'chances-head' }, h('dt', {}, 'Chance of a clean go')),
-        STUDENTS.map((s, i) => {
+        team.map((s, i) => {
           const clean = outcomeChances(skillLevel(app.state.students[i].xp[skillFor(move.type)]), move.difficulty).clean;
           return h('div', {}, h('dt', {}, s.name), h('dd', {}, `${Math.round(clean * 100)}%`));
         }),
@@ -415,7 +416,8 @@ export function choreographyScreen(app: App): Screen {
     start() {
       app.stage.mount(view);
       app.stage.setPlace('studio');
-      app.stage.setCast([STUDENTS[2]]);
+      app.stage.setCast([team[Math.min(2, team.length - 1)]]);
+      app.stage.setRoom(0, 0);
       const placement = newPlacement();
       app.animate((seconds) => {
         if (listening && (listening.advance(seconds) > listenEnd || player.muted)) stopListening();

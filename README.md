@@ -1,6 +1,6 @@
 # Dance Studio
 
-A browser game. You own a dance studio with four students. Put moves in order to make a routine, pick a pose to finish on, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
+A browser game. You own a dance studio that opens with four students and can grow to ten. Put moves in order to make a routine, pick a pose to finish on, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
 
 Everything runs in the browser. There is no server, and progress is saved in the browser's local storage.
 
@@ -42,6 +42,12 @@ Rehearsals are free, cost nothing and earn nothing. They use different dice from
 
 To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
 
+## The team
+
+A studio opens with four dancers. It can hire up to ten, each a complete beginner, and let any but the last one go. Leaving is for good: no refund, and the same person never comes back. Everyone in the team performs.
+
+`src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a colour with the team. `src/dance/formation.ts` says where each team size stands: two rows up to six dancers and three from seven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
+
 ## Tricks and steps
 
 Turns, leaps and jumps are tricks. Each has its own skill, and judges want at least one of each. Steps are grounded jazz for linking them, such as a grapevine or a Charleston. They use the timing skill, are easy (difficulty 1 to 3) and score by the same formula, so they are worth less than a hard trick. Judges never ask for one.
@@ -56,7 +62,7 @@ Every routine finishes on one of five poses, chosen below the moves. It does not
 
 ## Saved routines
 
-Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. A saved routine keeps its ending and music. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from every earlier version still load. Routines from before endings get jazz hands, those from before there was a choice of music get jazz, and in saves from before timing each dancer starts at 75% of their average experience in the other skills.
+Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. A saved routine keeps its ending and music. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from every earlier version still load. Routines from before endings get jazz hands, those from before there was a choice of music get jazz, and saves from before hiring keep their four dancers, and in saves from before timing each dancer starts at 75% of their average experience in the other skills.
 
 ## Music
 
