@@ -11,11 +11,14 @@ export const COUNT_IN = 4;
 
 /** Two staggered rows, far enough apart for a full split without touching. */
 export const FORMATION: readonly { x: number; z: number }[] = [
-  { x: -2.25, z: 0.7 },
-  { x: -0.75, z: -0.9 },
-  { x: 0.75, z: 0.7 },
-  { x: 2.25, z: -0.9 },
+  { x: -2.4, z: 1.05 },
+  { x: -0.8, z: -1.15 },
+  { x: 0.8, z: 1.05 },
+  { x: 2.4, z: -1.15 },
 ];
+
+/** Beats from the start of the bow until everyone is back together. */
+const REGROUP = 1.4;
 
 const BOW = makeClip(5, {
   crux: 5,
@@ -32,6 +35,8 @@ export interface RoutineStep {
   clip: Clip;
   /** One per dancer. Left out when nobody makes mistakes, as in the move preview. */
   outcomes?: readonly Outcome[];
+  /** Beats behind the music (positive) or ahead of it, one per dancer. */
+  timing?: readonly number[];
 }
 
 interface Segment extends RoutineStep {
@@ -90,17 +95,51 @@ export class Director {
     this.bowStart = start;
     this.totalBeats = start + BOW.beats;
     this.endCentre = centre;
+    this.lateness = formation.map((_, dancer) => [
+      { beat: COUNT_IN - 1, late: 0 },
+      ...this.segments.flatMap(({ start: at, clip, timing }) => {
+        const late = timing?.[dancer] ?? 0;
+        return [
+          { beat: at + clip.onset + late, late },
+          { beat: at + Math.max(clip.accent, clip.crux) + late, late },
+        ];
+      }),
+      { beat: this.bowStart + REGROUP, late: 0 },
+    ]);
   }
   private readonly endCentre: number;
+  /** For each dancer, how late they are at key moments. In between, it glides from one to the next. */
+  private readonly lateness: readonly (readonly { beat: number; late: number }[])[];
+
+  /**
+   * The beat this dancer has got to. Everything they do, mistakes included, runs on this, so a late
+   * dancer is late as a whole rather than out of joint. Lateness is held steady while a move is
+   * danced and changes only in the quiet steps between moves. It is always measured from the
+   * music, so it never builds up.
+   */
+  ownBeat(dancer: number, beat: number): number {
+    const points = this.lateness[dancer];
+    const next = points.findIndex((p) => p.beat > beat);
+    if (next === 0) return beat;
+    if (next < 0) return beat - points[points.length - 1].late;
+    const [a, b] = [points[next - 1], points[next]];
+    return beat - (a.late + (b.late - a.late) * smooth((beat - a.beat) / (b.beat - a.beat)));
+  }
 
   /** Index of the move being danced, or -1 during the count-in and bow. */
   moveAt(beat: number): number {
     return beat >= this.bowStart ? -1 : this.segments.findLastIndex((s) => beat >= s.start);
   }
 
-  /** Beat at which a move's points are given and its mistakes show. */
+  /** Beat at which mistakes in a move show, for a dancer who is on time. */
   cruxBeat(index: number): number {
     return this.segments[index].start + this.segments[index].clip.crux;
+  }
+
+  /** Beat at which a move is judged: once the last dancer has finished it. */
+  judgedBeat(index: number): number {
+    const { start, clip, timing = [] } = this.segments[index];
+    return start + Math.max(clip.accent, clip.crux) + Math.max(0, ...timing);
   }
 
   /** Centre of the group, for the camera. */
@@ -108,7 +147,8 @@ export class Director {
     return this.base(beat, this.sample).x;
   }
 
-  place(dancer: number, beat: number, out: Placement): Placement {
+  place(dancer: number, musicBeat: number, out: Placement): Placement {
+    const beat = this.ownBeat(dancer, musicBeat);
     const spot = this.formation[dancer];
     const base = this.base(beat, this.sample);
     let { x } = base;
@@ -135,8 +175,11 @@ export class Director {
         const fell = this.base(fall.start + 0.3 * smooth(falling), this.frozen);
         if (beat < fall.up) out.pose.set(this.frozen.pose);
         const fellYaw = nearZero(fell.yaw);
+        // Measure the turn they are rejoining from the facing they get up to, or it could wrap round.
+        const { clip, mirrored, start } = this.segments[i];
+        if (beat < start + clip.beats) yaw -= mirrored ? -clip.rotation : clip.rotation;
         x = fell.x + (x - fell.x) * rising;
-        yaw = beat < fall.up ? fellYaw : fellYaw + (nearZero(yaw) - fellYaw) * rising;
+        yaw = beat < fall.up ? fellYaw : fellYaw + (yaw - fellYaw) * rising;
         // Falling out of a big travelling move pitches them forward; otherwise they sit down hard.
         const shape = this.segments[i].clip.travel > 1.8 ? FALLEN_FORWARD : FALLEN_BACK;
         blend(out.pose, out.pose, shape, down);

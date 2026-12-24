@@ -1,5 +1,5 @@
 import type { PerformanceResult } from './scoring';
-import { MOVE_TYPES, type Competition, type Medal, type MoveType, type SkillXp, type Student } from './types';
+import { MOVE_TYPES, SKILLS, type Competition, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
 export const MAX_LEVEL = 20;
 
@@ -38,10 +38,15 @@ export function moveXp(difficulty: number, fell: boolean, factor: number): numbe
 }
 
 export function xpEarned(result: PerformanceResult, dancerIndex: number, factor: number): SkillXp {
-  const earned: SkillXp = { turn: 0, leap: 0, jump: 0 };
+  const earned: SkillXp = { turn: 0, leap: 0, jump: 0, timing: 0 };
+  let all = 0;
   for (const move of result.moves) {
-    earned[move.type] += moveXp(move.difficulty, move.outcomes[dancerIndex] === 'fall', factor);
+    const xp = moveXp(move.difficulty, move.outcomes[dancerIndex] === 'fall', factor);
+    earned[move.type] += xp;
+    all += xp;
   }
+  // Every move trains timing, so it gets the average of the three move skills to grow at their pace.
+  earned.timing = Math.round(all / MOVE_TYPES.length);
   return earned;
 }
 
@@ -59,11 +64,20 @@ export function trainingCost(xp: number): number {
   return 30 + 10 * Math.floor(skillLevel(xp));
 }
 
+export interface SavedRoutine {
+  /** Unique, ignoring capitals. */
+  name: string;
+  moves: string[];
+}
+
 export interface GameState {
   money: number;
   students: Student[];
-  /** Move ids, in order. */
+  /** The routine being worked on: move ids, in order. */
   routine: string[];
+  /** Name of the saved routine being worked on, or null if it has never been saved. */
+  routineName: string | null;
+  savedRoutines: SavedRoutine[];
   /** Best medal so far at each competition. */
   medals: Record<string, Medal>;
   /** Base for all random rolls, fixed when the studio opens. */
@@ -73,16 +87,16 @@ export interface GameState {
 }
 
 /** Buys one class. Returns the same state if it cannot be bought. */
-export function train(state: GameState, studentId: string, type: MoveType): GameState {
+export function train(state: GameState, studentId: string, skill: Skill): GameState {
   const student = state.students.find((s) => s.id === studentId);
-  if (!student || student.xp[type] >= MAX_XP) return state;
-  const cost = trainingCost(student.xp[type]);
+  if (!student || student.xp[skill] >= MAX_XP) return state;
+  const cost = trainingCost(student.xp[skill]);
   if (cost > state.money) return state;
   return {
     ...state,
     money: state.money - cost,
     students: state.students.map((s) =>
-      s === student ? { ...s, xp: { ...s.xp, [type]: addXp(s.xp[type], TRAINING_XP) } } : s,
+      s === student ? { ...s, xp: { ...s.xp, [skill]: addXp(s.xp[skill], TRAINING_XP) } } : s,
     ),
   };
 }
@@ -120,7 +134,7 @@ export function settleCompetition(
   result: PerformanceResult,
 ): { state: GameState; reward: CompetitionReward } {
   const medal = medalFor(result.score, competition);
-  const prize = competition.prizes[medal ?? 'entry'];
+  const prize = medal ? competition.prizes[medal] : 0;
   const xp = state.students.map((_, i) => xpEarned(result, i, competition.xpFactor));
   const previous = state.medals[competition.id];
   const better = medal && (!previous || MEDAL_RANK[medal] > MEDAL_RANK[previous]);
@@ -132,11 +146,7 @@ export function settleCompetition(
       medals: better ? { ...state.medals, [competition.id]: medal } : state.medals,
       students: state.students.map((s, i) => ({
         ...s,
-        xp: {
-          turn: addXp(s.xp.turn, xp[i]!.turn),
-          leap: addXp(s.xp.leap, xp[i]!.leap),
-          jump: addXp(s.xp.jump, xp[i]!.jump),
-        },
+        xp: Object.fromEntries(SKILLS.map((skill) => [skill, addXp(s.xp[skill], xp[i]![skill])])) as SkillXp,
       })),
     },
     reward: { medal, prize, entryFee: competition.entryFee, xp, unlockedNext: medal !== null && !previous },

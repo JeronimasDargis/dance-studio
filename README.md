@@ -1,6 +1,6 @@
 # Dance Studio
 
-A browser game. You own a dance studio with four students. Put moves in order to make a routine, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes.
+A browser game. You own a dance studio with four students. Put moves in order to make a routine, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
 
 Everything runs in the browser. There is no server, and progress is saved in the browser's local storage.
 
@@ -21,7 +21,7 @@ Then open the address it prints, usually http://localhost:5173.
 | `npm run typecheck` | Type check |
 | `npm run build` | Type check, then build into `dist/` |
 | `npm run preview` | Serve the built game |
-| `npm run balance` | Simulate thousands of performances and print the difficulty curve |
+| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game` or `-- stuck` for one part |
 
 ## How scoring works
 
@@ -31,13 +31,26 @@ The rules are pure functions in `src/core`, with a seeded random source, so the 
 2. **Repeats.** The second time a move appears in a routine it is worth 60%, and after that 30%.
 3. **Mistakes.** Each dancer rolls separately for each move. A move is comfortable at skill level `2 × difficulty`. At that level a dancer has about a 78% chance of a clean go. Below it the chance drops quickly and falls become likelier. No one is ever better than 98%.
 4. **What a mistake costs.** A wobble keeps 70% of the points, a stumble 35%, a fall nothing.
-5. **Medals.** The team's total is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
+5. **Timing.** Each dancer also rolls for how early or late they are on each move. A beginner can be up to half a beat out, a level 20 dancer about a hundredth of a second. Within a tenth of a beat costs nothing; half a beat out costs 40% of the move's points. Timing has its own dice, so it never decides who wobbles or falls.
+6. **Medals.** The team's total is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
 
-After a competition every dancer earns `(2 + difficulty) × competition factor` experience for each move, in that move's skill. A fall earns half. Prize money buys training classes, each worth 60 experience in one skill for one student. Skills go from level 1 to 20.
+Only medals pay. Without one a team earns no money, but everyone still gains experience, and the first competition is free to enter, so no studio can get stuck.
+
+After a competition every dancer earns `(2 + difficulty) × competition factor` experience for each move, in that move's skill, and a third of the total in timing. A fall earns half. Prize money buys training classes, each worth 60 experience in one skill for one student. Skills go from level 1 to 20.
 
 Rehearsals are free, cost nothing and earn nothing. They use different dice from competitions, so a good rehearsal is not a promise.
 
-To change the balance, edit `src/core/scoring.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
+To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
+
+## Saved routines
+
+Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from the first version still load: each dancer's timing starts at 75% of their average experience in the other skills.
+
+## Music
+
+The band (ride cymbal, brushes, walking bass and vibraphone) is generated in the browser, with no audio files. `src/music/arrangement.ts` holds the tune as plain data: a 16-bar swing in F at 112 beats a minute that goes round until the bow. `instruments.ts` makes the sounds.
+
+The music's clock drives the dance, so they cannot drift apart. If a browser has no sound, the dance keeps its own time. Pausing, or switching tabs, stops both.
 
 ## How to add a move
 
@@ -52,13 +65,13 @@ Moves are data. Add an entry to `turns.ts`, `leaps.ts` or `jumps.ts` in `src/dat
   beats: 4,                 // keep to multiples of 4 so moves stay on the count
   description: 'Arms and legs burst out into a big X.',
   animation: {
-    hops: [{ from: 1.15, to: 2.25, height: 0.38 }],
+    hops: [{ from: 1.9, to: 3, height: 0.38 }],
     keys: [
-      { at: 0.75, ...legs(LEGS.plie) },
-      { at: 1.15, ...legs(LEGS.rise), ...both(ARMS.first) },
-      { at: 1.7, over: IN_AIR, ...legs([0, 42, 45, 0, 2]), ...both([20, 134, 0, 2]) },
-      { at: 2.25, ...legs(LEGS.rise), ...both(ARMS.second) },
-      { at: 2.6, ...legs(LEGS.plie) },
+      { at: 1.5, ...legs(LEGS.plie) },
+      { at: 1.9, ...legs(LEGS.rise), ...both(ARMS.first) },
+      { at: 2.45, over: IN_AIR, ...legs([0, 42, 45, 0, 2]), ...both([20, 134, 0, 2]) },
+      { at: 3, ...legs(LEGS.rise), ...both(ARMS.second) },
+      { at: 3.35, ...legs(LEGS.plie) },
     ],
   },
 }
@@ -70,16 +83,18 @@ Moves are data. Add an entry to `turns.ts`, `leaps.ts` or `jumps.ts` in `src/dat
 - **`over`** says which foot the dancer balances on, or `IN_AIR`.
 - **`hops`** lift the body off the floor. Outside a hop, the dancer is always placed so the lowest foot touches the floor.
 - **`crux`** is the beat when mistakes show. It defaults to the last landing.
+- **Land on the beat.** The last landing, or the end of the last turn, must fall on a whole beat so it meets the music. A test checks this.
 
-To see it, run `npm run dev` and open `/gallery.html?move=star-jump`, which shows frames side by side. Add `&outcome=fall`, `wobble` or `stumble` to check mistakes. Then run `npm test`: every move is checked for feet or hands through the floor, sudden jerks, and looking too much like another move. One test expects exactly ten moves per type, one at each difficulty, so update it when you add an eleventh.
+To see it, run `npm run dev` and open `/gallery.html?move=star-jump`, which shows frames side by side. Add `&outcome=fall`, `wobble` or `stumble` to check mistakes. Then run `npm test`: every move is checked for feet or hands through the floor, sudden jerks, landing off the beat, and looking too much like another move. One test expects exactly ten moves per type, one at each difficulty, so update it when you add an eleventh.
 
 ## Where things are
 
 | Folder | Contents |
 | --- | --- |
-| `src/core` | Rules: scoring, mistakes, progression, routine editing, saving |
+| `src/core` | Rules: scoring, mistakes, timing, progression, routine editing, saving |
 | `src/data` | Moves, students, competitions |
 | `src/dance` | Poses, skeleton, keyframe playback, mistakes, and who is where on each beat |
+| `src/music` | The tune, the instruments, playback and the shared clock |
 | `src/stage` | Three.js: figures, scenery, camera |
 | `src/ui` | Screens and styles |
 | `tools` | Balance simulation and the move gallery |

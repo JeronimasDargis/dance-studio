@@ -20,4 +20,6 @@ export interface Screen {
   element: HTMLElement;
   /** Runs once the element is in the page. */
   start?(): void;
+  /** Runs when the screen is left. */
+  stop?(): void;
 }

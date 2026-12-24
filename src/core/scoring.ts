@@ -1,6 +1,7 @@
-import { createRng, type Rng } from './rng';
+import { createRng, mixSeed, type Rng } from './rng';
 import { OUTCOMES, type MoveRules, type MoveType, type Outcome, type Student } from './types';
 import { skillLevel } from './progression';
+import { expectedTimingShare, rollTiming, timingShare } from './timing';
 
 /** Share of a move's points each outcome keeps. */
 export const OUTCOME_SHARE: Record<Outcome, number> = { clean: 1, wobble: 0.7, stumble: 0.35, fall: 0 };
@@ -50,6 +51,8 @@ export interface MoveResult {
   available: number;
   /** One per dancer, in student order. */
   outcomes: Outcome[];
+  /** Beats behind the music (positive) or ahead of it (negative), one per dancer. */
+  timing: number[];
   points: number[];
   total: number;
 }
@@ -57,26 +60,40 @@ export interface MoveResult {
 export interface PerformanceResult {
   moves: MoveResult[];
   score: number;
-  /** What the same routine would score with no mistakes. */
+  /** Points lost to poor timing, on top of any lost to mistakes. */
+  timingCost: number;
+  /** What the same routine would score with no mistakes and perfect timing. */
   perfectScore: number;
 }
 
 /** Decides the whole performance up front. The stage then plays back exactly this. */
 export function judgePerformance(routine: readonly MoveRules[], students: readonly Student[], seed: number): PerformanceResult {
   const rng = createRng(seed);
+  // Timing has its own dice, so it never changes who wobbles, stumbles or falls.
+  const timingRng = createRng(mixSeed(seed, 0x71e));
   const danced = new Map<string, number>();
+  let previous: number[] = [];
+  let timingCost = 0;
   const moves = routine.map((move): MoveResult => {
     const repeats = danced.get(move.id) ?? 0;
     danced.set(move.id, repeats + 1);
     const available = Math.round(movePoints(move.difficulty) * repeatShare(repeats));
     const outcomes = students.map((s) => rollOutcome(skillLevel(s.xp[move.type]), move.difficulty, rng));
-    const points = outcomes.map((o) => Math.round(available * OUTCOME_SHARE[o]));
+    const timing = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
+    previous = timing;
+    const points = outcomes.map((o, i) => {
+      const inTime = Math.round(available * OUTCOME_SHARE[o]);
+      const kept = Math.round(available * OUTCOME_SHARE[o] * timingShare(timing[i]));
+      timingCost += inTime - kept;
+      return kept;
+    });
     return {
       moveId: move.id,
       type: move.type,
       difficulty: move.difficulty,
       available,
       outcomes,
+      timing,
       points,
       total: points.reduce((a, b) => a + b, 0),
     };
@@ -84,6 +101,7 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
   return {
     moves,
     score: moves.reduce((sum, m) => sum + m.total, 0),
+    timingCost,
     perfectScore: moves.reduce((sum, m) => sum + m.available * students.length, 0),
   };
 }
@@ -98,7 +116,7 @@ export function likelyScore(routine: readonly MoveRules[], students: readonly St
     for (const student of students) {
       const chances = outcomeChances(skillLevel(student.xp[move.type]), move.difficulty);
       const share = OUTCOMES.reduce((sum, o) => sum + chances[o] * OUTCOME_SHARE[o], 0);
-      total += movePoints(move.difficulty) * repeatShare(repeats) * share;
+      total += movePoints(move.difficulty) * repeatShare(repeats) * share * expectedTimingShare(skillLevel(student.xp.timing));
     }
   }
   return Math.round(total);

@@ -1,6 +1,9 @@
-import type { Medal, MoveType, Outcome } from '../core/types';
+import type { TimingGrade } from '../core/timing';
+import type { Medal, MoveType, Outcome, Skill } from '../core/types';
 
 export const TYPE_NAMES: Record<MoveType, string> = { turn: 'Turns', leap: 'Leaps', jump: 'Jumps' };
+export const SKILL_NAMES: Record<Skill, string> = { ...TYPE_NAMES, timing: 'Timing' };
+export const TIMING_NAMES: Record<TimingGrade, string> = { early: 'Early', on: 'On the beat', late: 'Late' };
 export const TYPE_NOTES: Record<MoveType, string> = {
   turn: 'Spinning on the spot or along a line',
   leap: 'Travelling through the air',

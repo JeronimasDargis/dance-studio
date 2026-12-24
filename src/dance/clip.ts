@@ -40,8 +40,14 @@ export interface MoveAnimation {
 export interface Clip {
   beats: number;
   crux: number;
+  /** The moment that belongs on the beat: the last landing, or a turn coming to rest. Always a whole beat. */
+  accent: number;
+  /** When the move proper begins, after the first steps of preparation. */
+  onset: number;
   /** Total distance travelled in metres. */
   travel: number;
+  /** Total rotation in degrees, a multiple of 360. */
+  rotation: number;
   hops: readonly Hop[];
   sample(beat: number, mirrored: boolean, out: Sample): Sample;
 }
@@ -116,7 +122,10 @@ export function makeClip(beats: number, animation: MoveAnimation): Clip {
   return {
     beats,
     crux: animation.crux ?? hops.at(-1)?.to ?? beats * 0.6,
+    accent: hops.at(-1)?.to ?? animation.keys.find((k) => k.turn === turn)?.at ?? beats * 0.75,
+    onset: Math.min(1, hops[0]?.from ?? 1),
     travel: go,
+    rotation: turn,
     hops,
     sample(beat, mirrored, out) {
       channels(beat, row);

@@ -1,11 +1,11 @@
 import { MAX_LEVEL, skillLevel, train, trainingCost } from '../core/progression';
-import { MOVE_TYPES, type MoveType } from '../core/types';
+import { SKILLS, type Skill } from '../core/types';
 import { STUDENTS } from '../data/students';
 import { idle, newPlacement } from '../dance/director';
 import { floorHeight } from '../dance/skeleton';
 import type { App, Screen } from './app';
 import { announce, h, money, plural, refill } from './dom';
-import { TYPE_NAMES } from './labels';
+import { SKILL_NAMES } from './labels';
 
 const SPACING = 1.5;
 
@@ -24,19 +24,19 @@ export function studioScreen(app: App): Screen {
         'div',
         { class: 'section-head' },
         h('h1', { id: 'students-title' }, 'Your students'),
-        h('p', {}, 'Book a class to raise one skill. Higher skills mean fewer mistakes, so harder moves pay off.'),
+        h('p', {}, 'Book a class to raise one skill. Turns, leaps and jumps mean fewer mistakes. Timing keeps everyone on the beat.'),
       ),
       cards,
     ),
   );
 
-  const book = (id: string, type: MoveType) => {
+  const book = (id: string, type: Skill) => {
     const before = app.state;
     app.update(train(before, id, type));
     if (app.state === before) return;
     const student = app.state.students.find((s) => s.id === id)!;
     const name = STUDENTS.find((s) => s.id === id)!.name;
-    announce(`${name} trained ${TYPE_NAMES[type].toLowerCase()}, now level ${Math.floor(skillLevel(student.xp[type]))}. ${money(app.state.money)} left.`);
+    announce(`${name} trained ${SKILL_NAMES[type].toLowerCase()}, now level ${Math.floor(skillLevel(student.xp[type]))}. ${money(app.state.money)} left.`);
     draw();
   };
 
@@ -50,7 +50,7 @@ export function studioScreen(app: App): Screen {
           { class: 'student' },
           h('h2', {}, h('i', { class: 'swatch', style: `background:${profile.look.top}` }), profile.name),
           h('p', { class: 'student-note' }, profile.note),
-          MOVE_TYPES.map((type) => skillRow(app.state.money, student.xp[type], type, profile.id, profile.name, book)),
+          SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, profile.id, profile.name, book)),
         );
       }),
     );
@@ -85,7 +85,7 @@ export function studioScreen(app: App): Screen {
   };
 }
 
-function skillRow(funds: number, xp: number, type: MoveType, id: string, name: string, book: (id: string, type: MoveType) => void): HTMLElement {
+function skillRow(funds: number, xp: number, type: Skill, id: string, name: string, book: (id: string, type: Skill) => void): HTMLElement {
   const exact = skillLevel(xp);
   const level = Math.floor(exact);
   const cost = trainingCost(xp);
@@ -95,7 +95,7 @@ function skillRow(funds: number, xp: number, type: MoveType, id: string, name: s
   return h(
     'div',
     { class: `skill ${type}` },
-    h('span', { class: 'skill-name' }, TYPE_NAMES[type]),
+    h('span', { class: 'skill-name' }, SKILL_NAMES[type]),
     h('span', { class: 'skill-level' }, h('span', { class: 'sr-only' }, 'level '), level),
     h(
       'span',
@@ -110,7 +110,7 @@ function skillRow(funds: number, xp: number, type: MoveType, id: string, name: s
             class: 'train',
             'data-key': `train-${id}-${type}`,
             'aria-disabled': short ? 'true' : undefined,
-            'aria-label': `Train ${name} in ${TYPE_NAMES[type].toLowerCase()} for ${money(cost)}${short ? ', not enough money' : ''}`,
+            'aria-label': `Train ${name} in ${SKILL_NAMES[type].toLowerCase()} for ${money(cost)}${short ? ', not enough money' : ''}`,
             title: short ? `You need ${money(cost - funds)} more` : undefined,
             on: { click: () => (short ? announce(`Not enough money. ${plural(cost - funds, 'more pound')} needed.`) : book(id, type)) },
           },

@@ -1,19 +1,20 @@
 import '@fontsource-variable/bricolage-grotesque';
 import './ui/style.css';
-import { beat } from './audio';
 import { isUnlocked, settleCompetition, type GameState } from './core/progression';
 import { mixSeed } from './core/rng';
 import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
 import { judgePerformance } from './core/scoring';
 import { COMPETITIONS } from './data/competitions';
 import { getMove, MOVE_IDS } from './data/moves';
+import { player } from './music/player';
 import { Stage } from './stage/stage';
 import type { App, Screen, ScreenName } from './ui/app';
 import { choreographyScreen } from './ui/choreography';
 import { competitionsScreen } from './ui/competitions';
 import { h, money } from './ui/dom';
-import { muteButton, performanceScreen } from './ui/performance';
+import { performanceScreen } from './ui/performance';
 import { resultsScreen } from './ui/results';
+import { muteButton } from './ui/sound';
 import { studioScreen } from './ui/studio';
 
 const root = document.getElementById('app')!;
@@ -112,12 +113,15 @@ const app: App = {
 };
 
 function perform(show: Parameters<typeof performanceScreen>[1]): void {
-  beat.wake();
+  player.wake();
   open(performanceScreen(app, show), 'show');
 }
 
+let current: Screen | null = null;
 function open(screen: Screen, name?: ScreenName | 'show'): void {
   frame = null;
+  current?.stop?.();
+  current = screen;
   const header =
     name !== 'show' &&
     h(
@@ -146,8 +150,8 @@ function open(screen: Screen, name?: ScreenName | 'show'): void {
 }
 
 function restart(): void {
-  if (!window.confirm('Start again with a new studio? Your students, money, medals and routine will be lost.')) return;
-  app.update(newGame(freshSeed()));
+  if (!window.confirm('Start again with a new studio? Your students, money, medals and current routine will be lost. Routines you have saved will be kept.')) return;
+  app.update({ ...newGame(freshSeed()), savedRoutines: state.savedRoutines });
   app.show('studio');
 }
 

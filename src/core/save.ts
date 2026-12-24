@@ -1,10 +1,12 @@
 import { STUDENTS } from '../data/students';
-import { MAX_XP, type GameState } from './progression';
+import { MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { MAX_ROUTINE } from './routine';
-import { MOVE_TYPES, type Medal, type Student } from './types';
+import { cleanName, findSaved } from './savedRoutines';
+import { MOVE_TYPES, SKILLS, type Medal, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-const VERSION = 1;
+/** Version 2 added timing and saved routines. Version 1 saves are brought up to date when read. */
+const VERSION = 2;
 export const STARTING_MONEY = 120;
 
 export function newGame(seed: number): GameState {
@@ -12,6 +14,8 @@ export function newGame(seed: number): GameState {
     money: STARTING_MONEY,
     students: STUDENTS.map((s) => ({ id: s.id, xp: { ...s.startingXp } })),
     routine: [],
+    routineName: null,
+    savedRoutines: [],
     medals: {},
     seed: seed >>> 0,
     competitionsDanced: 0,
@@ -28,6 +32,15 @@ const count = (v: unknown, fallback: number, max = Number.MAX_SAFE_INTEGER) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : fallback;
 
 /**
+ * Timing for a dancer saved before the skill existed: three quarters of their average in the
+ * other skills, so an experienced team is not sent back to the start.
+ */
+function startingTiming(xp: SkillXp, least: number): number {
+  const average = MOVE_TYPES.reduce((sum, type) => sum + xp[type], 0) / MOVE_TYPES.length;
+  return Math.max(least, Math.round(average * 0.75));
+}
+
+/**
  * Reads a save. Anything missing or damaged falls back to its starting value, and
  * moves that no longer exist are dropped. Returns null if it is not a save at all.
  */
@@ -39,14 +52,15 @@ export function parseSave(text: string | null, knownMoves: ReadonlySet<string>):
   } catch {
     return null;
   }
-  if (!isObject(raw) || raw.version !== VERSION) return null;
+  if (!isObject(raw) || (raw.version !== 1 && raw.version !== VERSION)) return null;
   const fresh = newGame(count(raw.seed, 1));
   const savedStudents = Array.isArray(raw.students) ? raw.students.filter(isObject) : [];
   const students = fresh.students.map((student): Student => {
     const saved = savedStudents.find((s) => s.id === student.id);
     const xp = isObject(saved?.xp) ? saved.xp : {};
     const read = { ...student.xp };
-    for (const type of MOVE_TYPES) read[type] = count(xp[type], student.xp[type], MAX_XP);
+    for (const skill of SKILLS) read[skill] = count(xp[skill], student.xp[skill], MAX_XP);
+    if (saved && xp.timing === undefined) read.timing = startingTiming(read, student.xp.timing);
     return { id: student.id, xp: read };
   });
   const medals: Record<string, Medal> = {};
@@ -55,12 +69,20 @@ export function parseSave(text: string | null, knownMoves: ReadonlySet<string>):
       if (medal === 'gold' || medal === 'silver' || medal === 'bronze') medals[id] = medal;
     }
   }
+  const readMoves = (moves: unknown) =>
+    (Array.isArray(moves) ? moves : []).filter((id): id is string => typeof id === 'string' && knownMoves.has(id)).slice(0, MAX_ROUTINE);
+  const savedRoutines: SavedRoutine[] = [];
+  for (const entry of Array.isArray(raw.savedRoutines) ? raw.savedRoutines.filter(isObject) : []) {
+    const name = cleanName(typeof entry.name === 'string' ? entry.name : '');
+    const moves = readMoves(entry.moves);
+    if (name && moves.length && !findSaved(savedRoutines, name)) savedRoutines.push({ name, moves });
+  }
   return {
     money: count(raw.money, fresh.money),
     students,
-    routine: (Array.isArray(raw.routine) ? raw.routine : [])
-      .filter((id): id is string => typeof id === 'string' && knownMoves.has(id))
-      .slice(0, MAX_ROUTINE),
+    routine: readMoves(raw.routine),
+    routineName: (typeof raw.routineName === 'string' && findSaved(savedRoutines, raw.routineName)?.name) || null,
+    savedRoutines,
     medals,
     seed: fresh.seed,
     competitionsDanced: count(raw.competitionsDanced, 0),

@@ -1,13 +1,15 @@
-import { beat as sound } from '../audio';
 import type { PerformanceResult } from '../core/scoring';
+import { timingGrade } from '../core/timing';
 import { STUDENTS } from '../data/students';
 import { getClip, getMove } from '../data/moves';
-import { Director, FORMATION, newPlacement } from '../dance/director';
-import { BEATS_PER_SECOND } from '../dance/tempo';
+import { COUNT_IN, Director, FORMATION, newPlacement } from '../dance/director';
+import { arrange, FORM } from '../music/arrangement';
+import { player, type Tune } from '../music/player';
 import type { Backdrop } from '../stage/scenery';
 import type { App, Screen } from './app';
 import { announce, h, points } from './dom';
 import { OUTCOME_NAMES } from './labels';
+import { muteButton, volumeSlider } from './sound';
 
 export interface Show {
   title: string;
@@ -22,15 +24,38 @@ const TAG_BEATS = 1.9;
 
 export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
-  const director = new Director(result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes })));
+  const director = new Director(result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })));
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const tags = STUDENTS.map(() => h('span', { class: 'mistake-tag', hidden: true }));
   const score = h('output', { class: 'score-number' }, '0');
   const gain = h('span', { class: 'score-gain', 'aria-hidden': 'true' });
+  // One dot per dancer, left of the line when early and right of it when late.
+  const dots = STUDENTS.map((s) => h('i', { hidden: true, style: `background:${s.look.top}` }));
+  const inTime = h('span', { class: 'meter-note' }, ' ');
+  const meter = h('div', { class: 'meter', 'aria-hidden': 'true' }, h('span', { class: 'meter-ends' }, h('span', {}, 'Early'), h('span', {}, 'Late')), h('div', { class: 'meter-line' }, dots), inTime);
   const current = h('p', { class: 'now-move', 'aria-live': 'polite' }, 'Get ready');
   const count = h('div', { class: 'count', 'aria-hidden': 'true' }, [1, 2, 3, 4].map((n) => h('i', {}, n)));
   const steps = h('ol', { class: 'set-list', 'aria-label': 'Routine' }, result.moves.map((m) => h('li', { class: m.type }, getMove(m.moveId).name)));
+
+  let tune: Tune | undefined;
+  let pausedByPlayer = false;
+  const pause = h('button', {
+    class: 'secondary pause',
+    on: {
+      click: () => {
+        pausedByPlayer = !pausedByPlayer;
+        pause.textContent = pausedByPlayer ? 'Carry on' : 'Pause';
+        if (pausedByPlayer) tune?.pause();
+        else tune?.resume();
+      },
+    },
+  }, 'Pause');
+  // Music and dance both stop while the tab is hidden, and carry on together afterwards.
+  const onVisibility = () => {
+    if (document.hidden) tune?.pause();
+    else if (!pausedByPlayer) tune?.resume();
+  };
 
   const view = h('div', { class: 'show-view' }, tags);
   const element = h(
@@ -38,7 +63,7 @@ export function performanceScreen(app: App, show: Show): Screen {
     { class: `show ${show.backdrop ? 'theatre' : 'rehearsal'}` },
     view,
     h('div', { class: 'show-title' }, h('h1', {}, show.title), show.backdrop ? null : h('p', {}, 'Free practice. Nothing at stake.')),
-    h('div', { class: 'score' }, h('span', { class: 'score-label' }, 'Score'), score, gain),
+    h('div', { class: 'score' }, h('span', { class: 'score-label' }, 'Score'), score, gain, meter),
     h(
       'div',
       { class: 'show-foot' },
@@ -47,13 +72,16 @@ export function performanceScreen(app: App, show: Show): Screen {
       h(
         'div',
         { class: 'actions' },
+        volumeSlider(),
         muteButton(),
+        pause,
         h('button', { class: 'secondary', on: { click: () => finish() } }, show.backdrop ? 'Skip to results' : 'End rehearsal'),
       ),
     ),
   );
 
   let ended = false;
+  let fade = 0.15;
   const finish = () => {
     if (ended) return;
     ended = true;
@@ -67,7 +95,10 @@ export function performanceScreen(app: App, show: Show): Screen {
       app.stage.setPlace(show.backdrop ?? 'studio');
       app.stage.setCast(STUDENTS);
       const placement = newPlacement();
-      let now = 0;
+      // Start in either half of the tune, so it is not the same eight bars every time.
+      const startBar = result.score % 2 ? FORM.length / 2 : 0;
+      tune = player.play(arrange(COUNT_IN, director.bowStart, startBar));
+      document.addEventListener('visibilitychange', onVisibility);
       let lastBeat = -1;
       let lastMove = -2;
       let scored = 0;
@@ -76,11 +107,10 @@ export function performanceScreen(app: App, show: Show): Screen {
 
       app.animate((seconds) => {
         if (ended) return;
-        now += seconds * BEATS_PER_SECOND;
+        const now = tune!.advance(seconds);
         const whole = Math.floor(now);
         if (whole !== lastBeat) {
           lastBeat = whole;
-          sound.tick(whole % 4 === 0);
           [...count.children].forEach((dot, i) => dot.classList.toggle('on', i === whole % 4));
         }
 
@@ -96,8 +126,13 @@ export function performanceScreen(app: App, show: Show): Screen {
           steps.children[Math.max(0, move)]?.scrollIntoView({ block: 'nearest', inline: 'center' });
         }
 
-        while (scored < result.moves.length && now >= director.cruxBeat(scored)) {
-          const points = result.moves[scored].total;
+        while (scored < result.moves.length && now >= director.judgedBeat(scored)) {
+          const { total: points, timing } = result.moves[scored];
+          dots.forEach((dot, i) => {
+            dot.hidden = false;
+            dot.style.left = `${50 + timing[i] * 100}%`;
+          });
+          inTime.textContent = `${timing.filter((t) => timingGrade(t) === 'on').length} of ${timing.length} on the beat`;
           total += points;
           score.textContent = total.toLocaleString('en-GB');
           gain.textContent = `+${points}`;
@@ -105,16 +140,17 @@ export function performanceScreen(app: App, show: Show): Screen {
           scored++;
         }
 
-        FORMATION.forEach((_, i) => app.stage.place(i, director.place(i, now, placement)));
-        const centre = director.centreAt(now) * 0.75;
+        FORMATION.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));
+        const centre = director.centreAt(now) * 0.9;
         // Reduced motion: hold the camera still and stand further back instead.
         camera = calm ? 0 : camera + (centre - camera) * Math.min(1, seconds * 3);
-        app.stage.render({ x: camera, y: 1.22, width: calm ? 10.6 : 8.6, height: 4.4, from: 1.75 });
+        app.stage.render({ x: camera, y: 1.22, width: calm ? 10.6 : 9.2, height: 4.4, from: 1.75 });
 
-        const judged = scored - 1;
-        const showing = judged >= 0 && now - director.cruxBeat(judged) < TAG_BEATS;
+        const latest = director.segments.findLastIndex((_, i) => now >= director.cruxBeat(i) - 0.5);
         tags.forEach((tag, i) => {
-          const outcome = showing ? result.moves[judged].outcomes[i] : 'clean';
+          // Each label appears when that dancer's own mistake happens, early or late.
+          const since = latest < 0 ? -1 : director.ownBeat(i, now) - director.cruxBeat(latest);
+          const outcome = since >= 0 && since < TAG_BEATS ? result.moves[latest].outcomes[i] : 'clean';
           tag.hidden = outcome === 'clean';
           if (outcome === 'clean') return;
           tag.className = `mistake-tag ${outcome}`;
@@ -124,20 +160,16 @@ export function performanceScreen(app: App, show: Show): Screen {
         });
 
         if (now >= director.totalBeats - 0.4) {
+          // Let the last chord ring on over the results.
+          fade = 1.8;
           announce(`Finished with ${points(result.score)} points.`);
           finish();
         }
       });
     },
+    stop() {
+      document.removeEventListener('visibilitychange', onVisibility);
+      tune?.stop(fade);
+    },
   };
 }
-
-export function muteButton(): HTMLElement {
-  const button = h('button', { class: 'quiet mute', on: { click: () => { sound.toggle(); draw(); } } });
-  const draw = () => {
-    button.textContent = sound.muted ? 'Unmute beat' : 'Mute beat';
-  };
-  draw();
-  return button;
-}
-

@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import oldSave from './fixtures/save-v1.json?raw';
 import { createRng, mixSeed } from '../src/core/rng';
+import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, isChanged, loadRoutine, MAX_NAME, renameRoutine, saveRoutine } from '../src/core/savedRoutines';
+import { expectedTimingShare, MAX_TIMING_CHANGE, ON_BEAT, rollTiming, timingGrade, timingShare, timingSpread, WORST_TIMING } from '../src/core/timing';
 import { addMove, MAX_ROUTINE, removeMove, reorderMove } from '../src/core/routine';
 import { newGame, parseSave, serialise } from '../src/core/save';
 import {
   addXp, entryProblem, isUnlocked, MAX_LEVEL, MAX_XP, medalFor, settleCompetition, skillLevel, train, trainingCost, TRAINING_XP, xpEarned, xpForLevel,
 } from '../src/core/progression';
 import { judgePerformance, likelyScore, movePoints, outcomeChances, OUTCOME_SHARE, repeatShare, rollOutcome } from '../src/core/scoring';
-import { OUTCOMES, type Outcome, type Student } from '../src/core/types';
+import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { getMove, MOVE_IDS } from '../src/data/moves';
 
-const team = (level: number): Student[] =>
-  ['a', 'b', 'c', 'd'].map((id) => ({ id, xp: { turn: xpForLevel(level), leap: xpForLevel(level), jump: xpForLevel(level) } }));
+const team = (level: number, timing = level): Student[] =>
+  ['a', 'b', 'c', 'd'].map((id) => ({ id, xp: { turn: xpForLevel(level), leap: xpForLevel(level), jump: xpForLevel(level), timing: xpForLevel(timing) } }));
 const routine = ['soutenu', 'pas-de-chat', 'saute', 'pirouette'].map(getMove);
 
 describe('random source', () => {
@@ -71,7 +74,7 @@ describe('scoring', () => {
     let total = 0;
     for (const move of result.moves) {
       expect(move.outcomes).toHaveLength(4);
-      move.outcomes.forEach((o, i) => expect(move.points[i]).toBe(Math.round(move.available * OUTCOME_SHARE[o])));
+      move.outcomes.forEach((o, i) => expect(move.points[i]).toBe(Math.round(move.available * OUTCOME_SHARE[o] * timingShare(move.timing[i]))));
       total += move.total;
     }
     expect(result.score).toBe(total);
@@ -109,7 +112,7 @@ describe('experience and training', () => {
   it('refuses a class that cannot be paid for or is not needed', () => {
     const poor = { ...newGame(1), money: 5 };
     expect(train(poor, 'mei', 'leap')).toBe(poor);
-    const done = { ...newGame(1), money: 999, students: [{ id: 'mei', xp: { turn: MAX_XP, leap: 0, jump: 0 } }] };
+    const done = { ...newGame(1), money: 999, students: [{ id: 'mei', xp: { turn: MAX_XP, leap: 0, jump: 0, timing: 0 } }] };
     expect(train(done, 'mei', 'turn')).toBe(done);
   });
 });
@@ -138,16 +141,44 @@ describe('competitions', () => {
     expect(after.competitionsDanced).toBe(1);
     state.students.forEach((s, i) => {
       expect(reward.xp[i]).toEqual(xpEarned(result, i, second.xpFactor));
-      expect(after.students[i].xp.turn).toBe(s.xp.turn + reward.xp[i].turn);
-      expect(reward.xp[i].turn).toBeGreaterThan(0);
+      for (const skill of SKILLS) {
+        expect(after.students[i].xp[skill]).toBe(s.xp[skill] + reward.xp[i][skill]);
+        expect(reward.xp[i][skill]).toBeGreaterThan(0);
+      }
     });
+  });
+
+  it('pays nothing without a medal, but still teaches', () => {
+    const state = { ...newGame(1), money: 100 };
+    const missed = { ...judgePerformance(routine, state.students, 5), score: 0 };
+    for (const competition of COMPETITIONS) {
+      const { state: after, reward } = settleCompetition(state, competition, missed);
+      expect(reward.medal).toBeNull();
+      expect(reward.prize).toBe(0);
+      expect(after.money).toBe(100 - competition.entryFee);
+      for (const xp of reward.xp) for (const skill of SKILLS) expect(xp[skill]).toBeGreaterThan(0);
+    }
+  });
+
+  it('never leaves a studio stuck: with no money and a poor routine, experience alone wins a medal', () => {
+    expect(first.entryFee).toBe(0);
+    const tooHard = ['fouettes', 'soutenu', 'grand-jete', 'chasse', 'saute', 'changement', 'pirouette', 'sissonne'].map(getMove);
+    for (let seed = 0; seed < 100; seed++) {
+      let state = { ...newGame(seed), money: 0 };
+      let goes = 0;
+      while (!state.medals[first.id]) {
+        expect(++goes).toBeLessThanOrEqual(20);
+        state = settleCompetition(state, first, judgePerformance(tooHard, state.students, mixSeed(seed, goes))).state;
+      }
+      expect(state.money).toBeGreaterThan(0);
+    }
   });
 
   it('keeps the best medal and opens the next competition', () => {
     const state = newGame(1);
     expect(isUnlocked(state, COMPETITIONS, 0)).toBe(true);
     expect(isUnlocked(state, COMPETITIONS, 1)).toBe(false);
-    const score = (n: number) => ({ moves: [], score: n, perfectScore: n });
+    const score = (n: number) => ({ moves: [], score: n, timingCost: 0, perfectScore: n });
     const gold = settleCompetition(state, first, score(first.targets.gold)).state;
     expect(isUnlocked(gold, COMPETITIONS, 1)).toBe(true);
     const later = settleCompetition(gold, first, score(first.targets.bronze));
@@ -159,6 +190,113 @@ describe('competitions', () => {
     expect(entryProblem(['turn', 'leap', 'jump'])).toMatch(/at least 4/);
     expect(entryProblem(['turn', 'turn', 'leap', 'leap'])).toMatch(/jump/);
     expect(entryProblem(['turn', 'turn', 'leap', 'jump'])).toBeNull();
+  });
+});
+
+describe('timing', () => {
+  const offsets = (level: number, n = 4000) => {
+    const rng = createRng(level);
+    let last = 0;
+    return Array.from({ length: n }, () => (last = rollTiming(level, last, rng)));
+  };
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+  it('tightens with every level, from obvious to in unison', () => {
+    for (let level = 1; level < MAX_LEVEL; level++) expect(timingSpread(level + 1)).toBeLessThan(timingSpread(level));
+    expect(mean(offsets(2).map(Math.abs))).toBeGreaterThan(0.22);
+    expect(Math.max(...offsets(1).map(Math.abs))).toBeLessThanOrEqual(WORST_TIMING);
+    expect(Math.max(...offsets(20).map(Math.abs))).toBeLessThan(0.03);
+  });
+
+  it('varies between early and late, without leaning one way or drifting', () => {
+    const all = offsets(2);
+    expect(Math.abs(mean(all))).toBeLessThan(0.03);
+    expect(all.filter((o) => o > 0).length / all.length).toBeCloseTo(0.5, 1);
+    expect(Math.abs(mean(all.slice(-1000)))).toBeLessThan(0.05);
+    expect(new Set(all.map((o) => o.toFixed(3))).size).toBeGreaterThan(300);
+  });
+
+  it('never changes too much from one move to the next', () => {
+    const all = offsets(1);
+    for (let i = 1; i < all.length; i++) expect(Math.abs(all[i] - all[i - 1])).toBeLessThanOrEqual(MAX_TIMING_CHANGE);
+  });
+
+  it('costs nothing on the beat and 40% at the worst', () => {
+    expect(timingShare(0)).toBe(1);
+    expect(timingShare(-ON_BEAT)).toBe(1);
+    expect(timingShare(0.3)).toBeCloseTo(timingShare(-0.3));
+    expect(timingShare(WORST_TIMING)).toBeCloseTo(0.6);
+    expect(mean(offsets(3).map(timingShare))).toBeCloseTo(expectedTimingShare(3), 1);
+  });
+
+  it('names early and late', () => {
+    expect([-0.3, 0.05, 0.3].map(timingGrade)).toEqual(['early', 'on', 'late']);
+  });
+
+  it('affects the score but not who makes mistakes', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const loose = judgePerformance(routine, team(5, 1), seed);
+      const tight = judgePerformance(routine, team(5, 20), seed);
+      expect(loose.moves.map((m) => m.outcomes)).toEqual(tight.moves.map((m) => m.outcomes));
+      expect(loose.score).toBeLessThan(tight.score);
+      expect(loose.score + loose.timingCost).toBe(tight.score);
+      expect(tight.timingCost).toBe(0);
+    }
+  });
+});
+
+describe('saved routines', () => {
+  const working = (moves: string[]) => ({ ...newGame(1), routine: moves });
+
+  it('saves, loads and keeps going', () => {
+    let s = saveRoutine(working(['saute', 'soutenu']), '  Spring   show ');
+    expect(s.savedRoutines).toEqual([{ name: 'Spring show', moves: ['saute', 'soutenu'] }]);
+    expect(s.routineName).toBe('Spring show');
+    expect(isChanged(s)).toBe(false);
+    s = { ...s, routine: ['saute'] };
+    expect(isChanged(s)).toBe(true);
+    expect(hasUnsavedWork(s)).toBe(true);
+    s = loadRoutine(s, 'spring show');
+    expect(s.routine).toEqual(['saute', 'soutenu']);
+    expect(hasUnsavedWork(s)).toBe(false);
+  });
+
+  it('is not changed by later edits to the routine', () => {
+    const s = saveRoutine(working(['saute']), 'One');
+    expect(addMove(s.routine, 'soutenu')).toHaveLength(2);
+    expect(s.savedRoutines[0].moves).toEqual(['saute']);
+  });
+
+  it('replaces a routine with the same name, whatever the capitals', () => {
+    let s = saveRoutine(working(['saute']), 'One');
+    s = saveRoutine({ ...s, routine: ['soutenu'] }, 'ONE');
+    expect(s.savedRoutines).toEqual([{ name: 'ONE', moves: ['soutenu'] }]);
+  });
+
+  it('refuses an empty name or an empty routine', () => {
+    const s = working(['saute']);
+    expect(saveRoutine(s, '   ')).toBe(s);
+    const none = working([]);
+    expect(saveRoutine(none, 'Nothing')).toBe(none);
+    expect(cleanName('x'.repeat(99))).toHaveLength(MAX_NAME);
+  });
+
+  it('renames without clashing, and follows the open routine', () => {
+    let s = saveRoutine(saveRoutine(working(['saute']), 'One'), 'Two');
+    expect(renameRoutine(s, 'Two', 'one')).toBe(s);
+    s = renameRoutine(s, 'Two', 'Three');
+    expect(s.savedRoutines.map((r) => r.name)).toEqual(['One', 'Three']);
+    expect(s.routineName).toBe('Three');
+    expect(renameRoutine(s, 'Three', 'THREE').routineName).toBe('THREE');
+  });
+
+  it('deletes only the saved copy', () => {
+    const s = deleteRoutine(saveRoutine(working(['saute']), 'One'), 'One');
+    expect(s.savedRoutines).toEqual([]);
+    expect(s.routine).toEqual(['saute']);
+    expect(s.routineName).toBeNull();
+    expect(hasUnsavedWork(s)).toBe(true);
+    expect(findSaved(s.savedRoutines, 'One')).toBeUndefined();
   });
 });
 
@@ -181,8 +319,38 @@ describe('routine editing', () => {
 
 describe('saving', () => {
   it('survives a round trip', () => {
-    const state = { ...newGame(12), money: 345, routine: ['saute', 'saute'], medals: { village: 'silver' as const }, competitionsDanced: 3 };
+    const state = { ...newGame(12), money: 345, routine: ['saute', 'saute'], routineName: 'Twice', savedRoutines: [{ name: 'Twice', moves: ['saute', 'saute'] }], medals: { village: 'silver' as const }, competitionsDanced: 3 };
     expect(parseSave(serialise(state), MOVE_IDS)).toEqual(state);
+  });
+
+  it('brings a real save from the first version up to date', () => {
+    const old = JSON.parse(oldSave);
+    const state = parseSave(oldSave, MOVE_IDS)!;
+    for (const key of ['money', 'routine', 'medals', 'seed', 'competitionsDanced', 'rehearsalsDanced'] as const) expect(state[key]).toEqual(old[key]);
+    state.students.forEach((s, i) => {
+      const { timing, ...rest } = s.xp;
+      expect(rest).toEqual(old.students[i].xp);
+      const levels = Object.values(rest).map(skillLevel);
+      expect(skillLevel(timing)).toBeGreaterThan(1.5);
+      expect(skillLevel(timing)).toBeLessThanOrEqual(Math.max(...levels));
+    });
+    expect(state.savedRoutines).toEqual([]);
+    expect(isUnlocked(state, COMPETITIONS, 1)).toBe(true);
+    // Once saved again it must read back exactly, not be converted twice.
+    expect(parseSave(serialise(state), MOVE_IDS)).toEqual(state);
+  });
+
+  it('does not send an experienced old team back to the start on timing', () => {
+    const xp = { turn: xpForLevel(12), leap: xpForLevel(12), jump: xpForLevel(12) };
+    const state = parseSave(JSON.stringify({ version: 1, seed: 1, students: [{ id: 'mei', xp }] }), MOVE_IDS)!;
+    expect(skillLevel(state.students.find((s) => s.id === 'mei')!.xp.timing)).toBeGreaterThan(9);
+  });
+
+  it('repairs damaged saved routines', () => {
+    const savedRoutines = [{ name: 'Good', moves: ['saute', 'moonwalk'] }, { name: 'good', moves: ['saute'] }, { name: '', moves: ['saute'] }, { name: 'Empty', moves: [] }, 7];
+    const state = parseSave(JSON.stringify({ version: 2, savedRoutines, routineName: 'Missing' }), MOVE_IDS)!;
+    expect(state.savedRoutines).toEqual([{ name: 'Good', moves: ['saute'] }]);
+    expect(state.routineName).toBeNull();
   });
 
   it('rejects things that are not saves', () => {

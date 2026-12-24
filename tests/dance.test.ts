@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/core/rng';
+import { rollTiming } from '../src/core/timing';
 import { MAX_ROUTINE } from '../src/core/routine';
 import { MOVE_TYPES, OUTCOMES, type Outcome } from '../src/core/types';
 import { getClip, MOVES } from '../src/data/moves';
@@ -96,6 +97,15 @@ describe.each(MOVES.map((m) => [m.name, m] as const))('%s', (_name, move) => {
     expect(biggestStep(director, 0, COUNT_IN, COUNT_IN + move.beats)).toBeLessThan(SMOOTH);
   });
 
+  it('lands or comes to rest exactly on a beat', () => {
+    expect(clip.accent % 1).toBe(0);
+    for (const hop of clip.hops) expect(hop.to % 1).toBe(0);
+    if (!clip.hops.length) {
+      clip.sample(clip.accent, false, sample);
+      expect(Math.abs(sample.yaw % 360)).toBeCloseTo(0, 3);
+    }
+  });
+
   it(`behaves like a ${move.type}`, () => {
     let turned = 0;
     for (const beat of frames) {
@@ -144,21 +154,29 @@ describe('spotting', () => {
 });
 
 describe('a full performance', () => {
-  const perform = (seed: number, mistakes: boolean) => {
+  const perform = (seed: number, mistakes: boolean, timingLevel = 20) => {
     const rng = createRng(seed);
+    const timingRng = createRng(seed + 1000);
+    let late = FORMATION.map(() => 0);
     const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
     const steps = Array.from({ length: MAX_ROUTINE }, () => ({
       clip: getClip(pick(MOVES).id),
       outcomes: FORMATION.map((): Outcome => (mistakes ? pick(OUTCOMES) : 'clean')),
+      timing: (late = late.map((l) => rollTiming(timingLevel, l, timingRng))),
     }));
     return new Director(steps);
   };
 
-  it.each([false, true])('keeps dancers apart, on the floor and on the stage (mistakes: %s)', (mistakes) => {
+  it.each([
+    [false, 20],
+    [true, 20],
+    [false, 1],
+    [true, 1],
+  ])('keeps dancers apart, on the floor and on the stage (mistakes: %s, timing level %i)', (mistakes, level) => {
     let closest = Infinity;
-    for (let seed = 0; seed < 25; seed++) {
-      const director = perform(seed, mistakes);
-      for (let beat = 0; beat <= director.totalBeats; beat += 0.05) {
+    for (let seed = 0; seed < 40; seed++) {
+      const director = perform(seed, mistakes, level);
+      for (let beat = 0; beat <= director.totalBeats; beat += 0.1) {
         const bodies = FORMATION.map((_, i) => {
           const p = director.place(i, beat, newPlacement());
           const s = stand(p);
@@ -171,15 +189,54 @@ describe('a full performance', () => {
         });
       }
     }
-    console.info(`closest two dancers came${mistakes ? ' with mistakes' : ''}: ${closest.toFixed(2)} m`);
-    expect(closest).toBeGreaterThan(0.12);
+    console.info(`closest two dancers came (${mistakes ? 'mistakes' : 'clean'}, timing level ${level}): ${closest.toFixed(2)} m`);
+    expect(closest).toBeGreaterThan(0.2);
   });
 
-  it('has no glitches where moves and mistakes overlap', () => {
+  it.each([1, 20])('has no glitches where moves, mistakes and timing overlap (timing level %i)', (level) => {
     for (let seed = 0; seed < 12; seed++) {
-      const director = perform(seed, true);
+      const director = perform(seed, true, level);
       expect(biggestStep(director, seed % 4, 0, director.totalBeats), `seed ${seed}`).toBeLessThan(SMOOTH);
     }
+  });
+
+  it.each(MOVES.map((m) => m.id))('gets up from a fall in %s without snapping round', (id) => {
+    for (const next of ['chaines', 'grand-jete']) {
+      const director = new Director([{ clip: getClip(id), outcomes: ['fall'] }, { clip: getClip(next), outcomes: ['clean'] }], [{ x: 0, z: 0 }]);
+      expect(biggestStep(director, 0, COUNT_IN, director.bowStart), next).toBeLessThan(SMOOTH);
+    }
+  });
+
+  it('lets nobody drift: every landing is as late as judged, and all bow together', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const director = perform(seed, false, 1);
+      director.segments.forEach((s, i) => {
+        FORMATION.forEach((_, d) => {
+          const landing = s.start + s.clip.accent;
+          expect(director.ownBeat(d, landing + s.timing![d])).toBeCloseTo(landing, 6);
+        });
+        expect(director.judgedBeat(i)).toBeGreaterThanOrEqual(s.start + s.clip.accent);
+      });
+      FORMATION.forEach((_, d) => expect(director.ownBeat(d, director.bowStart + 1.5)).toBeCloseTo(director.bowStart + 1.5, 6));
+    }
+  });
+
+  it('never makes a dancer go backwards or race to catch up', () => {
+    let slowest = Infinity;
+    let fastest = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const director = perform(seed, false, 1);
+      for (let d = 0; d < 4; d++) {
+        for (let beat = 0; beat < director.totalBeats; beat += 0.05) {
+          const speed = (director.ownBeat(d, beat + 0.05) - director.ownBeat(d, beat)) / 0.05;
+          slowest = Math.min(slowest, speed);
+          fastest = Math.max(fastest, speed);
+        }
+      }
+    }
+    console.info(`beginners' speed stays between ${slowest.toFixed(2)} and ${fastest.toFixed(2)} of normal`);
+    expect(slowest).toBeGreaterThan(0.45);
+    expect(fastest).toBeLessThan(1.9);
   });
 
   it('makes mistakes visible', () => {

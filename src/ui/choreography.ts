@@ -1,5 +1,6 @@
 import { skillLevel } from '../core/progression';
 import { addMove, MAX_ROUTINE, removeMove, reorderMove } from '../core/routine';
+import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
 import { likelyScore, movePoints, outcomeChances } from '../core/scoring';
 import { MOVE_TYPES } from '../core/types';
 import { getClip, getMove, MOVES, type MoveDefinition } from '../data/moves';
@@ -9,6 +10,7 @@ import { BEATS_PER_SECOND } from '../dance/tempo';
 import type { App, Screen } from './app';
 import { announce, h, points, refill } from './dom';
 import { TYPE_NAMES, TYPE_NOTES } from './labels';
+import { savedRoutinesDialog } from './savedRoutines';
 
 /** What is being dragged: a move from the list, or a place in the routine. */
 type Drag = { kind: 'move'; id: string } | { kind: 'slot'; index: number };
@@ -138,8 +140,32 @@ export function choreographyScreen(app: App): Screen {
 
   const drawFull = () => library.classList.toggle('full', app.state.routine.length >= MAX_ROUTINE);
 
+  const saved = savedRoutinesDialog(app, () => {
+    drawRoutine('saved');
+    drawFull();
+  });
+  const save = () => {
+    const { routineName } = app.state;
+    if (routineName === null) return saved.open('name');
+    app.update(saveRoutine(app.state, routineName));
+    announce(`${routineName} saved.`);
+    drawRoutine('saved');
+  };
+  let clearing = false;
+  const clear = (sure = false) => {
+    clearing = !sure && hasUnsavedWork(app.state);
+    if (clearing) return drawRoutine('keep');
+    // Forget the name too, so the next routine cannot be saved over this one by mistake.
+    app.update({ ...app.state, routine: [], routineName: null });
+    announce('Routine cleared.');
+    drawRoutine('saved');
+    drawFull();
+  };
+
   const drawRoutine = (focusKey?: string) => {
-    const { routine, students } = app.state;
+    if (focusKey !== 'keep') clearing = false;
+    const { routine, students, routineName, savedRoutines } = app.state;
+    const unsaved = routine.length > 0 && isChanged(app.state);
     refill(
       slots,
       Array.from({ length: MAX_ROUTINE }, (_, i) => {
@@ -187,7 +213,14 @@ export function choreographyScreen(app: App): Screen {
       h(
         'div',
         {},
-        h('h1', {}, 'Routine'),
+        h('h1', {}, routineName ?? 'New routine', unsaved && h('span', { class: 'unsaved' }, routineName === null ? 'Not saved' : 'Unsaved changes')),
+        h(
+          'div',
+          { class: 'save-tools' },
+          h('button', { class: 'quiet', 'data-key': 'save', disabled: !unsaved, on: { click: save } }, 'Save'),
+          routineName !== null && routine.length > 0 && h('button', { class: 'quiet', 'data-key': 'save-as', on: { click: () => saved.open('name') } }, 'Save as'),
+          h('button', { class: 'quiet', 'data-key': 'saved', 'aria-haspopup': 'dialog', on: { click: () => saved.open('list') } }, savedRoutines.length ? `Saved routines (${savedRoutines.length})` : 'Saved routines'),
+        ),
         h(
           'p',
           {},
@@ -199,7 +232,9 @@ export function choreographyScreen(app: App): Screen {
       h(
         'div',
         { class: 'actions' },
-        routine.length > 0 && h('button', { class: 'quiet', 'data-key': 'clear', on: { click: () => change([], 'Routine cleared.') } }, 'Clear'),
+        clearing
+          ? [h('span', { role: 'status' }, 'This routine is not saved.'), h('button', { class: 'quiet', 'data-key': 'keep', on: { click: () => drawRoutine('clear') } }, 'Keep it'), h('button', { class: 'quiet', 'data-key': 'clear-sure', on: { click: () => clear(true) } }, 'Clear anyway')]
+          : routine.length > 0 && h('button', { class: 'quiet', 'data-key': 'clear', on: { click: () => clear() } }, 'Clear'),
         h('button', { class: 'secondary', 'data-key': 'rehearse', disabled: !routine.length, on: { click: () => app.rehearse() } }, 'Rehearse'),
         h('button', { class: 'primary', 'data-key': 'compete', disabled: !routine.length, on: { click: () => app.show('competitions') } }, 'Choose a competition'),
       ),
@@ -216,6 +251,7 @@ export function choreographyScreen(app: App): Screen {
       { class: 'choreography' },
       h('div', { class: 'choreography-top' }, library, h('aside', { class: 'preview', 'aria-label': 'Move preview' }, view, about)),
       h('section', { class: 'routine', 'aria-label': 'Routine' }, summary, slots),
+      saved.element,
     ),
     start() {
       app.stage.mount(view);
