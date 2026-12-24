@@ -1,0 +1,85 @@
+# Dance Studio
+
+A browser game. You own a dance studio with four students. Put moves in order to make a routine, watch the team dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes.
+
+Everything runs in the browser. There is no server, and progress is saved in the browser's local storage.
+
+## Run it
+
+You need Node 22 or later.
+
+```sh
+npm install
+npm run dev
+```
+
+Then open the address it prints, usually http://localhost:5173.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Unit tests |
+| `npm run typecheck` | Type check |
+| `npm run build` | Type check, then build into `dist/` |
+| `npm run preview` | Serve the built game |
+| `npm run balance` | Simulate thousands of performances and print the difficulty curve |
+
+## How scoring works
+
+The rules are pure functions in `src/core`, with a seeded random source, so the same seed always gives the same performance.
+
+1. **Points.** A clean move is worth `10 + 5 × difficulty` per dancer. Difficulty runs from 1 to 10.
+2. **Repeats.** The second time a move appears in a routine it is worth 60%, and after that 30%.
+3. **Mistakes.** Each dancer rolls separately for each move. A move is comfortable at skill level `2 × difficulty`. At that level a dancer has about a 78% chance of a clean go. Below it the chance drops quickly and falls become likelier. No one is ever better than 98%.
+4. **What a mistake costs.** A wobble keeps 70% of the points, a stumble 35%, a fall nothing.
+5. **Medals.** The team's total is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
+
+After a competition every dancer earns `(2 + difficulty) × competition factor` experience for each move, in that move's skill. A fall earns half. Prize money buys training classes, each worth 60 experience in one skill for one student. Skills go from level 1 to 20.
+
+Rehearsals are free, cost nothing and earn nothing. They use different dice from competitions, so a good rehearsal is not a promise.
+
+To change the balance, edit `src/core/scoring.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
+
+## How to add a move
+
+Moves are data. Add an entry to `turns.ts`, `leaps.ts` or `jumps.ts` in `src/data/moves` and it appears in the menu, scores and animates with no other changes.
+
+```ts
+{
+  id: 'star-jump',          // never change this once released: saves use it
+  name: 'Star jump',
+  type: 'jump',             // 'turn', 'leap' or 'jump'
+  difficulty: 4,            // 1 to 10
+  beats: 4,                 // keep to multiples of 4 so moves stay on the count
+  description: 'Arms and legs burst out into a big X.',
+  animation: {
+    hops: [{ from: 1.15, to: 2.25, height: 0.38 }],
+    keys: [
+      { at: 0.75, ...legs(LEGS.plie) },
+      { at: 1.15, ...legs(LEGS.rise), ...both(ARMS.first) },
+      { at: 1.7, over: IN_AIR, ...legs([0, 42, 45, 0, 2]), ...both([20, 134, 0, 2]) },
+      { at: 2.25, ...legs(LEGS.rise), ...both(ARMS.second) },
+      { at: 2.6, ...legs(LEGS.plie) },
+    ],
+  },
+}
+```
+
+- **Keys** are poses at given beats. Playback glides smoothly through them. The neutral pose at the start and end is added for you.
+- **Poses** are joint angles in degrees, explained in `src/dance/pose.ts`. Anything you leave out is neutral. `src/dance/poses.ts` has named arms and legs, and `plant()` works out a leg from where the foot should be.
+- **`turn`** is the rotation so far (it must finish on a multiple of 360) and **`go`** is the distance travelled so far.
+- **`over`** says which foot the dancer balances on, or `IN_AIR`.
+- **`hops`** lift the body off the floor. Outside a hop, the dancer is always placed so the lowest foot touches the floor.
+- **`crux`** is the beat when mistakes show. It defaults to the last landing.
+
+To see it, run `npm run dev` and open `/gallery.html?move=star-jump`, which shows frames side by side. Add `&outcome=fall`, `wobble` or `stumble` to check mistakes. Then run `npm test`: every move is checked for feet or hands through the floor, sudden jerks, and looking too much like another move. One test expects exactly ten moves per type, one at each difficulty, so update it when you add an eleventh.
+
+## Where things are
+
+| Folder | Contents |
+| --- | --- |
+| `src/core` | Rules: scoring, mistakes, progression, routine editing, saving |
+| `src/data` | Moves, students, competitions |
+| `src/dance` | Poses, skeleton, keyframe playback, mistakes, and who is where on each beat |
+| `src/stage` | Three.js: figures, scenery, camera |
+| `src/ui` | Screens and styles |
+| `tools` | Balance simulation and the move gallery |

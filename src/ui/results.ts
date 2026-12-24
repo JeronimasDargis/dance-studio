@@ -1,0 +1,135 @@
+import { skillLevel, type CompetitionReward, type GameState } from '../core/progression';
+import type { PerformanceResult } from '../core/scoring';
+import { MOVE_TYPES, OUTCOMES, type Outcome } from '../core/types';
+import { COMPETITIONS, type Venue } from '../data/competitions';
+import { getMove } from '../data/moves';
+import { STUDENTS } from '../data/students';
+import type { App, Screen } from './app';
+import { h, money, plural, points } from './dom';
+import { MEDAL_NAMES, OUTCOME_MARKS, OUTCOME_NAMES, TYPE_NAMES } from './labels';
+
+export interface Settled {
+  venue: Venue;
+  reward: CompetitionReward;
+  /** The team as they were before the experience was added. */
+  before: GameState;
+}
+
+/** Results of a competition, or of a rehearsal when nothing was settled. */
+export function resultsScreen(app: App, result: PerformanceResult, settled: Settled | null): Screen {
+  return {
+    element: h(
+      'main',
+      { class: 'results' },
+      settled ? competitionHead(result, settled) : rehearsalHead(result),
+      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result), key()),
+      settled && h('section', { class: 'panel', 'aria-labelledby': 'xp-title' }, h('h2', { id: 'xp-title' }, 'Experience earned'), xpTable(settled)),
+      h(
+        'div',
+        { class: 'actions' },
+        !settled && h('button', { class: 'secondary', on: { click: () => app.rehearse() } }, 'Rehearse again'),
+        h('button', { class: 'secondary', on: { click: () => app.show(settled ? 'competitions' : 'choreography') } }, settled ? 'Competitions' : 'Change the routine'),
+        h('button', { class: 'primary', on: { click: () => app.show('studio') } }, 'Back to the studio'),
+      ),
+    ),
+  };
+}
+
+function rehearsalHead(result: PerformanceResult): HTMLElement {
+  return h(
+    'header',
+    { class: 'results-head' },
+    h('div', {}, h('p', { class: 'results-place' }, 'Rehearsal'), h('h1', {}, `${points(result.score)} points`), h('p', {}, `A clean run would score ${points(result.perfectScore)}. Rehearsals earn no money or experience.`)),
+  );
+}
+
+function competitionHead(result: PerformanceResult, { venue, reward }: Settled): HTMLElement {
+  const { medal } = reward;
+  const next = COMPETITIONS[COMPETITIONS.indexOf(venue) + 1];
+  const top = venue.targets.gold * 1.15;
+  const at = (n: number) => `${Math.min(100, (n / top) * 100).toFixed(1)}%`;
+  const profit = reward.prize - reward.entryFee;
+  return h(
+    'header',
+    { class: `results-head ${medal ?? 'none'}` },
+    h('div', { class: `medal ${medal ?? 'none'}`, 'aria-hidden': 'true' }, medal ? MEDAL_NAMES[medal] : 'No medal'),
+    h(
+      'div',
+      {},
+      h('p', { class: 'results-place' }, venue.name),
+      h('h1', {}, medal ? `${MEDAL_NAMES[medal]} with ${points(result.score)} points` : `${points(result.score)} points, no medal this time`),
+      h(
+        'div',
+        { class: 'score-scale', role: 'img', 'aria-label': `Bronze needs ${venue.targets.bronze}, silver ${venue.targets.silver}, gold ${venue.targets.gold}.` },
+        h('i', { class: 'fill', style: `width:${at(result.score)}` }),
+        (['bronze', 'silver', 'gold'] as const).map((m) => h('span', { class: m, style: `left:${at(venue.targets[m])}` }, `${MEDAL_NAMES[m]} ${points(venue.targets[m])}`)),
+      ),
+    ),
+    h(
+      'dl',
+      { class: 'takings' },
+      h('div', {}, h('dt', {}, medal ? 'Prize' : 'Taking part'), h('dd', {}, money(reward.prize))),
+      reward.entryFee > 0 && h('div', {}, h('dt', {}, 'Entry fee'), h('dd', {}, money(-reward.entryFee))),
+      h('div', { class: 'total' }, h('dt', {}, profit >= 0 ? 'Earned' : 'Lost'), h('dd', {}, money(Math.abs(profit)))),
+    ),
+    reward.unlockedNext && next && h('p', { class: 'unlocked' }, `The ${next.name} is now open to you.`),
+    !next && medal === 'gold' && h('p', { class: 'unlocked' }, 'You have won the biggest prize in dance. Take a bow!'),
+  );
+}
+
+function mistakesTable(result: PerformanceResult): HTMLElement {
+  return h(
+    'div',
+    { class: 'scroll', tabindex: '0', role: 'group', 'aria-label': 'Results for each move' },
+    h(
+      'table',
+      { class: 'marks' },
+      h(
+        'thead',
+        {},
+        h('tr', {}, h('th', { scope: 'col' }, 'Student'), result.moves.map((m) => h('th', { scope: 'col', class: m.type }, getMove(m.moveId).name)), h('th', { scope: 'col', class: 'num' }, 'Points')),
+      ),
+      h(
+        'tbody',
+        {},
+        STUDENTS.map((s, i) =>
+          h(
+            'tr',
+            {},
+            h('th', { scope: 'row' }, s.name),
+            result.moves.map((m) => h('td', {}, mark(m.outcomes[i]))),
+            h('td', { class: 'num' }, points(result.moves.reduce((sum, m) => sum + m.points[i], 0))),
+          ),
+        ),
+      ),
+      h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Team'), result.moves.map((m) => h('td', {}, m.total)), h('td', { class: 'num' }, points(result.score)))),
+    ),
+  );
+}
+
+const mark = (o: Outcome) => h('span', { class: `mark ${o}`, title: OUTCOME_NAMES[o] }, h('span', { 'aria-hidden': 'true' }, OUTCOME_MARKS[o]), h('span', { class: 'sr-only' }, OUTCOME_NAMES[o]));
+const key = () => h('p', { class: 'key', 'aria-hidden': 'true' }, OUTCOMES.map((o) => h('span', {}, mark(o), OUTCOME_NAMES[o])));
+
+function xpTable({ reward, before }: Settled): HTMLElement {
+  let raised = 0;
+  const rows = STUDENTS.map((s, i) =>
+    h(
+      'tr',
+      {},
+      h('th', { scope: 'row' }, s.name),
+      MOVE_TYPES.map((type) => {
+        const was = before.students[i].xp[type];
+        const from = Math.floor(skillLevel(was));
+        const to = Math.floor(skillLevel(was + reward.xp[i][type]));
+        raised += to - from;
+        return h('td', {}, h('b', {}, `+${reward.xp[i][type]}`), to > from ? h('span', { class: `level-up ${type}` }, `Level ${to}`) : null);
+      }),
+    ),
+  );
+  return h(
+    'div',
+    {},
+    h('table', { class: 'xp' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Student'), MOVE_TYPES.map((t) => h('th', { scope: 'col', class: t }, TYPE_NAMES[t])))), h('tbody', {}, rows)),
+    h('p', { class: 'xp-note' }, raised ? `${plural(raised, 'skill level')} gained. Harder moves teach more, and a fall teaches half as much.` : 'No new levels yet. Harder moves teach more, and a fall teaches half as much.'),
+  );
+}

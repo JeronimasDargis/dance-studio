@@ -1,0 +1,190 @@
+import {
+  BufferGeometry, CapsuleGeometry, CylinderGeometry, Float32BufferAttribute, Group, LatheGeometry, Mesh, MeshStandardMaterial,
+  Skeleton as SkinSkeleton, SkinnedMesh, SphereGeometry, Uint16BufferAttribute, Vector2, type Material, type Object3D,
+} from 'three';
+import { BODY } from '../dance/body';
+import type { Placement } from '../dance/director';
+import { smooth } from '../dance/pose';
+import { Skeleton } from '../dance/skeleton';
+import type { StudentProfile } from '../data/students';
+
+/** A horizontal slice of the torso: height above the pelvis, half width, half depth. */
+type Ring = readonly [number, number, number];
+const HIPS: readonly Ring[] = [
+  [-0.115, 0.012, 0.012], [-0.105, 0.05, 0.05], [-0.075, 0.092, 0.08], [-0.03, 0.119, 0.098], [0.015, 0.118, 0.096], [0.05, 0.109, 0.088], [0.07, 0.102, 0.082],
+];
+const TOP: readonly Ring[] = [
+  [0.035, 0.112, 0.09], [0.06, 0.109, 0.088], [0.11, 0.099, 0.081], [0.17, 0.097, 0.079], [0.24, 0.107, 0.085], [0.31, 0.122, 0.092], [0.37, 0.134, 0.092],
+  [0.42, 0.146, 0.083], [0.455, 0.152, 0.071], [0.482, 0.14, 0.06], [0.5, 0.108, 0.053], [0.512, 0.068, 0.048], [0.518, 0.036, 0.036],
+];
+const AROUND = 32;
+
+function torsoGeometry(rings: readonly Ring[]): BufferGeometry {
+  const [position, bones, weights, index]: number[][] = [[], [], [], []];
+  const waistAt = BODY.waist;
+  const chestAt = BODY.waist + BODY.chest;
+  rings.forEach(([y, width, depth], r) => {
+    const toWaist = smooth((y - waistAt + 0.07) / 0.14);
+    const toChest = smooth((y - chestAt + 0.09) / 0.18);
+    for (let i = 0; i < AROUND; i++) {
+      const a = (i / AROUND) * Math.PI * 2;
+      position.push(Math.cos(a) * width, y, Math.sin(a) * depth);
+      bones.push(0, 1, 2, 0);
+      weights.push(1 - toWaist, toWaist * (1 - toChest), toWaist * toChest, 0);
+      if (r === 0) continue;
+      const [here, next] = [r * AROUND + i, r * AROUND + ((i + 1) % AROUND)];
+      index.push(here - AROUND, here, next, here - AROUND, next, next - AROUND);
+    }
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('skinIndex', new Uint16BufferAttribute(bones, 4));
+  geometry.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** A simple 3D dancer: a skeleton dressed in simple rounded shapes. */
+export class Figure {
+  readonly group = new Group();
+  private readonly skeleton = new Skeleton();
+
+  constructor(private readonly look: StudentProfile['look']) {
+    this.group.add(this.skeleton.root);
+    this.group.scale.setScalar(look.height);
+    this.dress();
+  }
+
+  apply(p: Placement): void {
+    const scale = this.look.height;
+    this.skeleton.pose(p.pose);
+    this.skeleton.root.rotation.y = (p.yaw * Math.PI) / 180;
+    this.group.position.set(p.x, p.y * scale, p.z);
+  }
+
+  /** Top of the head in world space, for name tags. */
+  headTo<T extends { setFromMatrixPosition(m: Object3D['matrixWorld']): T }>(out: T): T {
+    return out.setFromMatrixPosition(this.skeleton.neck.matrixWorld);
+  }
+
+  dispose(): void {
+    this.group.traverse((o) => {
+      if (o instanceof Mesh) {
+        (o.geometry as BufferGeometry).dispose();
+        if (o instanceof SkinnedMesh) o.skeleton.dispose();
+        (o.material as Material).dispose();
+      }
+    });
+  }
+
+  private dress(): void {
+    const { look, skeleton: s } = this;
+    const cloth = (color: string) => new MeshStandardMaterial({ color, roughness: 0.75 });
+    const skin = cloth(look.skin);
+    const hair = new MeshStandardMaterial({ color: look.hair, roughness: 0.9 });
+    const top = cloth(look.top);
+    const tights = cloth(look.legs);
+    const shoes = cloth(look.shoes);
+
+    this.addTorso(HIPS, tights);
+    this.addTorso(TOP, top);
+    add(s.chest, new CylinderGeometry(0.04, 0.046, 0.13, 16), skin, [0, 0.21, 0]);
+
+    if (look.skirt) {
+      const profile = [[0.09, 0.07], [0.125, 0.02], [0.18, -0.05], [0.25, -0.1]].map(([x, y]) => new Vector2(x, y));
+      const skirt = cloth(look.skirt);
+      skirt.side = 2;
+      add(s.pelvis, new LatheGeometry(profile, 32), skirt);
+    }
+
+    // Head: the face is marked just enough to read which way it is looking.
+    add(s.neck, new SphereGeometry(0.108, 28, 22), skin, [0, 0.115, 0.005], [0.9, 1.1, 0.98]);
+    add(s.neck, new SphereGeometry(0.016, 12, 10), skin, [0, 0.1, 0.112]);
+    const ink = cloth('#20161a');
+    for (const side of [1, -1]) add(s.neck, new SphereGeometry(0.0125, 10, 8), ink, [side * 0.038, 0.125, 0.098]);
+    this.addHair(hair);
+
+    s.arms.forEach((arm) => {
+      add(arm.shoulder, new SphereGeometry(0.047, 18, 14), top, [0, -0.004, 0]);
+      limb(arm.shoulder, 0.036, 0.031, BODY.upperArm, skin);
+      add(arm.elbow, new SphereGeometry(0.032, 14, 10), skin);
+      limb(arm.elbow, 0.031, 0.022, BODY.forearm, skin);
+      add(arm.wrist, new SphereGeometry(0.03, 14, 10), skin, [0, -0.045, 0], [0.55, 1.6, 0.95]);
+    });
+    s.legs.forEach((leg) => {
+      add(leg.hip, new SphereGeometry(0.076, 18, 14), tights);
+      limb(leg.hip, 0.074, 0.05, BODY.thigh, tights);
+      add(leg.knee, new SphereGeometry(0.051, 16, 12), tights);
+      limb(leg.knee, 0.05, 0.032, BODY.shin, tights);
+      add(leg.ankle, new SphereGeometry(0.036, 14, 10), shoes);
+      add(leg.ankle, new CapsuleGeometry(0.031, 0.135, 8, 14), shoes, [0, -0.034, 0.052], [1.05, 1, 0.98], 0, Math.PI / 2);
+    });
+  }
+
+  /** One smooth surface that bends with the pelvis, waist and chest. */
+  private addTorso(rings: readonly Ring[], material: Material): void {
+    const { root, body, pelvis, waist, chest } = this.skeleton;
+    const mesh = new SkinnedMesh(torsoGeometry(rings), material);
+    mesh.position.y = BODY.pelvis;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    body.add(mesh);
+    root.updateMatrixWorld(true);
+    mesh.bind(new SkinSkeleton([pelvis, waist, chest]));
+  }
+
+  private addHair(hair: Material): void {
+    const { neck } = this.skeleton;
+    // A cap tipped back so the face stays clear.
+    const cap = add(neck, new SphereGeometry(0.118, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52), hair, [0, 0.128, -0.008], [0.93, 1.06, 1]);
+    cap.rotation.x = -0.42;
+    switch (this.look.hairStyle) {
+      case 'bun':
+        add(neck, new SphereGeometry(0.052, 18, 14), hair, [0, 0.235, -0.055]);
+        break;
+      case 'ponytail':
+        add(neck, new SphereGeometry(0.03, 14, 10), hair, [0, 0.18, -0.115]);
+        add(neck, new CapsuleGeometry(0.032, 0.15, 8, 14), hair, [0, 0.09, -0.155], [1, 1, 0.8], 0, 0.25);
+        break;
+      case 'curls':
+        for (let i = 0; i < 22; i++) {
+          // Even spread over the back and top of the head.
+          const y = 1 - (i / 21) * 1.25;
+          const r = Math.sqrt(Math.max(0, 1 - y * y));
+          const a = i * 2.4;
+          const z = Math.sin(a) * r;
+          if (z > 0.35 && y < 0.75) continue;
+          add(neck, new SphereGeometry(0.047, 12, 10), hair, [Math.cos(a) * r * 0.105, 0.135 + y * 0.105, z * 0.105 - 0.015]);
+        }
+        break;
+      case 'crop':
+        add(neck, new SphereGeometry(0.06, 16, 12), hair, [0.015, 0.215, 0.045], [1.25, 0.6, 1]);
+        break;
+    }
+  }
+}
+
+function add(
+  parent: Object3D,
+  geometry: BufferGeometry,
+  material: Material,
+  position: [number, number, number] = [0, 0, 0],
+  scale: [number, number, number] = [1, 1, 1],
+  rollZ = 0,
+  pitchX = 0,
+): Mesh {
+  const mesh = new Mesh(geometry, material);
+  mesh.position.set(...position);
+  mesh.scale.set(...scale);
+  mesh.rotation.set(pitchX, 0, rollZ);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A tapered limb hanging down from a joint. */
+function limb(joint: Object3D, from: number, to: number, length: number, material: Material): void {
+  add(joint, new CylinderGeometry(from, to, length, 18), material, [0, -length / 2, 0]);
+}

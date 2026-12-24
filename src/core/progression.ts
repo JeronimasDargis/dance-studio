@@ -1,0 +1,144 @@
+import type { PerformanceResult } from './scoring';
+import { MOVE_TYPES, type Competition, type Medal, type MoveType, type SkillXp, type Student } from './types';
+
+export const MAX_LEVEL = 20;
+
+/** Experience needed to go from `level` to the next one. */
+export function xpToNext(level: number): number {
+  return 20 + 8 * level;
+}
+
+/** Total experience needed to reach a level, starting from level 1. */
+export function xpForLevel(level: number): number {
+  let total = 0;
+  for (let l = 1; l < level; l++) total += xpToNext(l);
+  return total;
+}
+
+export const MAX_XP = xpForLevel(MAX_LEVEL);
+
+/** Level including progress towards the next, for example 3.5. Mistake chances use this. */
+export function skillLevel(xp: number): number {
+  let level = 1;
+  let left = Math.max(0, xp);
+  while (level < MAX_LEVEL && left >= xpToNext(level)) {
+    left -= xpToNext(level);
+    level++;
+  }
+  return level >= MAX_LEVEL ? MAX_LEVEL : level + left / xpToNext(level);
+}
+
+export function addXp(xp: number, gain: number): number {
+  return Math.min(MAX_XP, xp + Math.max(0, gain));
+}
+
+/** Experience for dancing one move in a competition. Harder moves teach more, falls teach half. */
+export function moveXp(difficulty: number, fell: boolean, factor: number): number {
+  return Math.round((2 + difficulty) * factor * (fell ? 0.5 : 1));
+}
+
+export function xpEarned(result: PerformanceResult, dancerIndex: number, factor: number): SkillXp {
+  const earned: SkillXp = { turn: 0, leap: 0, jump: 0 };
+  for (const move of result.moves) {
+    earned[move.type] += moveXp(move.difficulty, move.outcomes[dancerIndex] === 'fall', factor);
+  }
+  return earned;
+}
+
+export function medalFor(score: number, competition: Competition): Medal | null {
+  for (const medal of ['gold', 'silver', 'bronze'] as const) {
+    if (score >= competition.targets[medal]) return medal;
+  }
+  return null;
+}
+
+/** A training class gives one student a fixed amount of experience in one skill. */
+export const TRAINING_XP = 60;
+
+export function trainingCost(xp: number): number {
+  return 30 + 10 * Math.floor(skillLevel(xp));
+}
+
+export interface GameState {
+  money: number;
+  students: Student[];
+  /** Move ids, in order. */
+  routine: string[];
+  /** Best medal so far at each competition. */
+  medals: Record<string, Medal>;
+  /** Base for all random rolls, fixed when the studio opens. */
+  seed: number;
+  competitionsDanced: number;
+  rehearsalsDanced: number;
+}
+
+/** Buys one class. Returns the same state if it cannot be bought. */
+export function train(state: GameState, studentId: string, type: MoveType): GameState {
+  const student = state.students.find((s) => s.id === studentId);
+  if (!student || student.xp[type] >= MAX_XP) return state;
+  const cost = trainingCost(student.xp[type]);
+  if (cost > state.money) return state;
+  return {
+    ...state,
+    money: state.money - cost,
+    students: state.students.map((s) =>
+      s === student ? { ...s, xp: { ...s.xp, [type]: addXp(s.xp[type], TRAINING_XP) } } : s,
+    ),
+  };
+}
+
+const MEDAL_RANK: Record<Medal, number> = { bronze: 1, silver: 2, gold: 3 };
+
+/** The first competition is always open. Each later one opens with any medal at the one before. */
+export function isUnlocked(state: GameState, competitions: readonly Competition[], index: number): boolean {
+  return index === 0 || state.medals[competitions[index - 1]!.id] !== undefined;
+}
+
+export const MIN_COMPETITION_MOVES = 4;
+
+/** Why a routine cannot be entered, or null if it can. */
+export function entryProblem(types: readonly MoveType[]): string | null {
+  if (types.length < MIN_COMPETITION_MOVES) return `Judges want at least ${MIN_COMPETITION_MOVES} moves.`;
+  const missing = MOVE_TYPES.filter((t) => !types.includes(t));
+  if (missing.length) return `Judges want at least one ${missing.join(' and one ')}.`;
+  return null;
+}
+
+export interface CompetitionReward {
+  medal: Medal | null;
+  prize: number;
+  entryFee: number;
+  /** One per dancer, in student order. */
+  xp: SkillXp[];
+  unlockedNext: boolean;
+}
+
+/** Works out the fee, prize, experience and medal together, so they are saved in one go. */
+export function settleCompetition(
+  state: GameState,
+  competition: Competition,
+  result: PerformanceResult,
+): { state: GameState; reward: CompetitionReward } {
+  const medal = medalFor(result.score, competition);
+  const prize = competition.prizes[medal ?? 'entry'];
+  const xp = state.students.map((_, i) => xpEarned(result, i, competition.xpFactor));
+  const previous = state.medals[competition.id];
+  const better = medal && (!previous || MEDAL_RANK[medal] > MEDAL_RANK[previous]);
+  return {
+    state: {
+      ...state,
+      money: state.money - competition.entryFee + prize,
+      competitionsDanced: state.competitionsDanced + 1,
+      medals: better ? { ...state.medals, [competition.id]: medal } : state.medals,
+      students: state.students.map((s, i) => ({
+        ...s,
+        xp: {
+          turn: addXp(s.xp.turn, xp[i]!.turn),
+          leap: addXp(s.xp.leap, xp[i]!.leap),
+          jump: addXp(s.xp.jump, xp[i]!.jump),
+        },
+      })),
+    },
+    reward: { medal, prize, entryFee: competition.entryFee, xp, unlockedNext: medal !== null && !previous },
+  };
+}
