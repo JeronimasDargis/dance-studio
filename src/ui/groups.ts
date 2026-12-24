@@ -30,8 +30,8 @@ function standing(app: App, group: Group): string {
 /** How many in a group have some of its routine to learn. */
 const behind = (app: App, group: Group) => (group.routine.length ? groupKnowledge(app.state, group).filter((k) => !knowsAll(k)).length : 0);
 
-/** The choice of group at the top of a screen. The one chosen is the one being edited, and the one that performs. */
-export function groupBar(app: App, title: string, onChange: () => void): GroupBar {
+/** The choice of group at the top of a screen. The one chosen is the one being edited, and the one that performs. `extra` can add a tool of the screen's own. */
+export function groupBar(app: App, title: string, onChange: () => void, extra: () => HTMLElement | false = () => false): GroupBar {
   const body = h('div', { class: 'groups-body' });
   const changed = (focusKey: string) => {
     onChange();
@@ -69,6 +69,7 @@ export function groupBar(app: App, title: string, onChange: () => void): GroupBa
         h(
           'div',
           { class: 'group-tools' },
+          extra(),
           h('button', { class: 'quiet', 'data-key': 'group-edit', 'aria-haspopup': 'dialog', on: { click: () => dialog.edit(now.id) } }, 'Edit group'),
           h(
             'button',
@@ -161,6 +162,17 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
     onDone(`group-${app.state.active}`);
   }
 
+  /** Ticks everyone, as far as they fit. Nothing changes until the player saves. */
+  function everyone(): void {
+    for (const { id } of app.state.students) if (members.size < MAX_IN_GROUP) members.add(id);
+    status.textContent = '';
+    drawList();
+    drawTotals();
+    drawFoot();
+    foot.querySelector<HTMLElement>('.primary')?.focus();
+    announce(`${plural(members.size, 'dancer')} chosen.`);
+  }
+
   function drawList(): void {
     roster.draw();
     const shown = roster.list();
@@ -187,6 +199,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
           status.textContent = '';
           roster.draw();
           drawTotals();
+          if (!deleting) drawFoot();
         },
       },
     });
@@ -215,7 +228,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
       h(
         'div',
         { class: 'member average' },
-        h('b', {}, `${chosen.length} of ${MAX_IN_GROUP} chosen`),
+        h('b', {}, `${chosen.length} of ${app.state.students.length} chosen`),
         SKILLS.map((skill) => h('span', { class: skill }, h('span', { class: 'sr-only' }, `${SKILL_NAMES[skill]} `), h('b', { class: 'level', style: `--level:${chosen.length ? average(skill) / 20 : 0}` }, chosen.length ? String(Math.round(average(skill) * 10) / 10) : '-'))),
       ),
       h(
@@ -244,6 +257,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
             )
           : [
               group && group.id !== MAIN && h('button', { class: 'quiet', type: 'button', 'data-key': 'group-delete', on: { click: () => ask(true) } }, 'Delete group'),
+              h('button', { class: 'quiet', type: 'button', 'data-key': 'group-everyone', disabled: members.size >= Math.min(MAX_IN_GROUP, app.state.students.length), on: { click: everyone } }, 'Choose everyone'),
               h('button', { class: 'primary', type: 'submit' }, group ? 'Save changes' : 'Create group'),
             ],
       ],

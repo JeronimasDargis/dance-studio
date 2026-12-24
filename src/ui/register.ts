@@ -11,7 +11,7 @@ import type { App, Screen } from './app';
 import { announce, h, plural, refill } from './dom';
 import { listNames, whatIsNew, whoKnows } from './knowing';
 import { portrait } from './portrait';
-import { FEW, roomShot } from './room';
+import { FEW, roomDepth, roomShot } from './room';
 import { moveThrough } from './roster';
 
 /** Seconds a hand stays up, and seconds of silence before it is clear that nobody is going to answer. */
@@ -177,7 +177,7 @@ export function registerScreen(app: App): Screen {
       app.stage.mount(view);
       app.stage.setPlace('studio');
       app.stage.setCast(team);
-      app.stage.setRoom(0, team.length > 6 ? 1.4 : 0);
+      app.stage.setRoom(0, roomDepth(team.length));
       const placement = newPlacement();
       let time = 0;
       app.animate((seconds) => {
@@ -196,9 +196,11 @@ export function registerScreen(app: App): Screen {
           app.stage.place(i, placement);
         });
         app.stage.render(roomShot(spots));
+        // When the register is filled in they all answer at once, and there is only room for names.
+        const chorus = raised.filter((r) => r < HAND_UP).length > 6;
         tags.forEach((tag, i) => {
           if (tag.hidden) return;
-          tag.textContent = raised[i] < HAND_UP ? `${team[i].name}: “Here!”` : team[i].name;
+          tag.textContent = raised[i] < HAND_UP && !chorus ? `${team[i].name}: “Here!”` : team[i].name;
           tag.classList.toggle('speaking', raised[i] < HAND_UP);
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;

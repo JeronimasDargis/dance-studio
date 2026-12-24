@@ -152,6 +152,8 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 .edge { padding: 0.2rem 0.6rem; text-align: center; font-size: 0.82rem; font-weight: 600; color: #5d4526; }
 .edge.audience { background: var(--velvet); color: #fff; }
 .floor { --w: 4.1rem; --h: 4.3rem; position: relative; flex: 1; min-height: calc(var(--rows) * (var(--h) + 0.35rem)); max-height: calc(var(--rows) * 6.5rem); margin: auto 0.4rem; width: calc(100% - 0.8rem); }
+/* Four in a row must fit across a phone without their buttons overlapping. */
+@media (max-width: 480px) { .floor { --w: 3.4rem; } }
 .floor li { position: absolute; left: calc(var(--x) * (100% - var(--w))); top: calc(var(--y) * (100% - var(--h))); }
 .place { display: grid; justify-items: center; align-content: center; width: var(--w); height: var(--h); border-radius: 10px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .portrait { width: 2.75rem; height: 2.9rem; pointer-events: none; }
@@ -193,7 +195,7 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 .train[aria-disabled] { background: #edf0f4; color: #667085; }
 .skill-top { min-width: 6.1rem; text-align: center; font-weight: 600; font-size: 0.9rem; color: var(--tone); }
 
-/* A bigger team: two skills to a row, so ten dancers still fit in a short scroll. */
+/* A bigger team: two skills to a row, so a full studio still fits in a short scroll. */
 .students.many { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0.8rem; }
 .many .student { padding: 0.6rem 0.8rem 0.8rem; }
 .many .student-note { display: none; }
@@ -536,6 +538,7 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
   .studio-view { min-height: 250px; }
   .line-up { padding-inline: 1rem; }
   .names.many .name-tag { font-size: 0.66rem; padding: 0 0.25rem; }
+  .packed .mistake-tag { font-size: 0.66rem; padding: 0 0.25rem; border-radius: 4px; }
   .joining .primary { width: 100%; }
   .forecast { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .students.many { grid-template-columns: minmax(0, 1fr); }

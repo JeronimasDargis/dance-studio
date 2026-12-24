@@ -15,6 +15,7 @@ import type { App, Screen } from './app';
 import { announce, h, points } from './dom';
 import { listNames } from './knowing';
 import { CONFUSED_MARK, CONFUSED_NAME, OUTCOME_MARKS, OUTCOME_NAMES } from './labels';
+import { PACKED, roomDepth } from './room';
 import { muteButton, volumeSlider } from './sound';
 
 export interface Show {
@@ -53,6 +54,7 @@ export function performanceScreen(app: App, show: Show): Screen {
   /** Extra room this team needs on each side, compared with four dancers. */
   const wider = reach(everySpot) - reach(formation(4));
   const crowded = lineUp.length > 6;
+  const packed = lineUp.length >= PACKED;
   // The front of three rows is nearer the camera, so it needs a little more.
   const width = Math.max(6.4, 9.2 + wider * 2 + (crowded ? 1.4 : 0));
   const ending = getEnding(show.ending);
@@ -95,7 +97,7 @@ export function performanceScreen(app: App, show: Show): Screen {
     else if (!pausedByPlayer) tune?.resume();
   };
 
-  const view = h('div', { class: 'show-view' }, tags);
+  const view = h('div', { class: packed ? 'show-view packed' : 'show-view' }, tags);
   const element = h(
     'main',
     { class: `show ${show.backdrop ? 'theatre' : 'rehearsal'}` },
@@ -132,8 +134,8 @@ export function performanceScreen(app: App, show: Show): Screen {
       app.stage.mount(view);
       app.stage.setPlace(show.backdrop ?? 'studio');
       app.stage.setCast(team);
-      // Three rows deep needs the studio wall further back.
-      app.stage.setRoom(Math.max(0, wider), crowded ? 1.4 : 0);
+      // Three or four rows deep need the studio wall further back.
+      app.stage.setRoom(Math.max(0, wider), roomDepth(lineUp.length));
       const placement = newPlacement();
       // Start in either half of the tune, so it is not the same eight bars every time.
       const startBar = result.score % 2 ? track.bars / 2 : 0;
@@ -195,7 +197,10 @@ export function performanceScreen(app: App, show: Show): Screen {
         const centre = director.centreAt(now) * 0.9;
         // Reduced motion: hold the camera still and stand further back instead.
         camera = calm ? 0 : camera + (centre - camera) * Math.min(1, seconds * 3);
-        app.stage.render({ x: camera, y: 1.22, width: calm ? width + 1.4 : width, height: 4.4, from: crowded ? 3.3 : 1.75 });
+        // Upright screens are short of width, so a crowd gets less of the empty stage beside it and is seen from higher up.
+        const upright = packed && view.clientWidth < view.clientHeight;
+        const across = upright ? 2 * reach(everySpot) + 3 : width;
+        app.stage.render({ x: camera, y: 1.22, width: calm ? across + 1.4 : across, height: packed ? 5.4 : 4.4, from: packed ? 5 : crowded ? 3.3 : 1.75, tilt: upright ? 0.42 : packed ? 0.3 : 0 });
 
         // A whole group can be confused at once, which is too many long labels for a phone.
         const short = crowded || (team.length > 1 && innerWidth < 640);

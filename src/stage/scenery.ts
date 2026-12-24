@@ -25,7 +25,7 @@ export function buildStudio(): { group: Group; deepen(metres: number): void } {
   // Tall mirrors, suggested by a soft gradient rather than a real reflection.
   const glass = new MeshBasicMaterial({ map: gradient(['#dfeaf4', '#b4c8dc', '#cfdeea']), toneMapped: false });
   const frame = new MeshStandardMaterial({ color: '#f4f7fa', roughness: 0.6 });
-  for (let i = -4; i <= 4; i++) {
+  for (let i = -6; i <= 6; i++) {
     const surround = new Mesh(new BoxGeometry(2.36, 2.56, 0.04), frame);
     surround.position.set(i * 2.5, 1.62, -3.37);
     const mirror = new Mesh(new PlaneGeometry(2.24, 2.44), glass);
@@ -34,12 +34,12 @@ export function buildStudio(): { group: Group; deepen(metres: number): void } {
   }
 
   const wood = new MeshStandardMaterial({ color: '#a8703f', roughness: 0.5 });
-  const barre = new Mesh(new CylinderGeometry(0.028, 0.028, 24, 12), wood);
+  const barre = new Mesh(new CylinderGeometry(0.028, 0.028, 34, 12), wood);
   barre.rotation.z = Math.PI / 2;
   barre.position.set(0, 1.02, -3.08);
   barre.castShadow = true;
   back.add(barre);
-  for (let i = -4; i <= 4; i++) {
+  for (let i = -6; i <= 6; i++) {
     const bracket = new Mesh(new CylinderGeometry(0.014, 0.014, 0.28, 8), wood);
     bracket.rotation.x = Math.PI / 2;
     bracket.position.set(i * 2.5 + 1.25, 1.02, -3.22);
@@ -49,16 +49,19 @@ export function buildStudio(): { group: Group; deepen(metres: number): void } {
   group.add(new HemisphereLight('#ffffff', '#d8b894', 1.9));
   const sun = new DirectionalLight('#fff3e0', 2.4);
   sun.position.set(-4, 7, 6);
-  shadows(sun);
+  const reach = shadows(sun);
   group.add(sun);
   return {
     group,
-    deepen: (metres) => void (back.position.z = -metres),
+    deepen(metres) {
+      back.position.z = -metres;
+      reach(metres > 2);
+    },
   };
 }
 
 /** A dark theatre with a lit backdrop, so every line of the body reads clearly. */
-export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): void; widen(metres: number): void } {
+export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): void; widen(metres: number, deeper: number): void } {
   const group = new Group();
   group.add(floor('#5a4038', '#4d352f'));
 
@@ -85,7 +88,7 @@ export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): 
   group.add(new HemisphereLight('#e6e9ff', '#8a5a4a', 1.7));
   const key = new DirectionalLight('#fff1dc', 2.3);
   key.position.set(-3, 8, 8);
-  shadows(key);
+  const reach = shadows(key);
   group.add(key);
   for (const [x, colour] of [[-7, '#ff9a6b'], [7, '#7aa2ff']] as const) {
     const wing = new SpotLight(colour, 160, 26, 0.6, 0.8);
@@ -100,20 +103,28 @@ export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): 
       backdropMaterial.map = gradient([top, mix(top, horizon, 0.45), horizon]);
       backdropMaterial.needsUpdate = true;
     },
-    widen(metres) {
+    widen(metres, deeper) {
+      reach(deeper > 2);
       for (const { curtain, side, x } of wings) curtain.position.x = side * (x + metres);
       backdrop.scale.x = pelmet.scale.x = 1 + metres / 9;
     },
   };
 }
 
-function shadows(light: DirectionalLight): void {
+/** Gives a light shadows, and a way to cover more floor for a crowd, which makes them a little softer. */
+function shadows(light: DirectionalLight): (crowd: boolean) => void {
   light.castShadow = true;
   light.shadow.mapSize.set(2048, 2048);
   light.shadow.radius = 5;
   light.shadow.bias = -0.0006;
   light.shadow.normalBias = 0.045;
-  Object.assign(light.shadow.camera, { left: -8, right: 8, top: 6, bottom: -5, near: 1, far: 24 });
+  const reach = (crowd: boolean) => {
+    const more = crowd ? 1.3 : 1;
+    Object.assign(light.shadow.camera, { left: -8 * more, right: 8 * more, top: 6 * more, bottom: -5 * more, near: 1, far: 24 });
+    light.shadow.camera.updateProjectionMatrix();
+  };
+  reach(false);
+  return reach;
 }
 
 /** Boards running towards the audience, with staggered joints. */

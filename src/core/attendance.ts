@@ -23,7 +23,7 @@ export interface Attendance {
 
 /** Chances that one dancer, and that two, are away from a rehearsal, by group size. One dancer alone always turns up. */
 export function absenceChances(size: number): { one: number; two: number } {
-  return { one: size < 2 ? 0 : Math.min(0.3, 0.06 * size), two: size < 4 ? 0 : 0.012 * size };
+  return { one: size < 2 ? 0 : Math.min(0.3, 0.06 * size), two: size < 4 ? 0 : Math.min(0.15, 0.012 * size) };
 }
 
 /** A dancer's own number, so who is away does not depend on who else is in the group. */

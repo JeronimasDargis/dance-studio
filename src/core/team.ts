@@ -1,11 +1,9 @@
 import { getProfile, recruit, type StudentProfile } from '../data/students';
-import { activeGroup, changeWork, dancersIn, MAX_IN_GROUP } from './groups';
+import { activeGroup, changeWork, dancersIn, MAX_IN_GROUP, MAX_STUDIO } from './groups';
 import { forget } from './knowledge';
 import type { GameState } from './progression';
 import { SKILLS, type Student } from './types';
 
-/** The most dancers a studio can employ. Change it here and everything follows. A save with more keeps them all, but cannot hire. */
-export const MAX_STUDIO = 15;
 export const MIN_STUDIO = 1;
 
 /** What the next hire costs a studio of this size. It only looks at the size, so letting someone go never pays. */
@@ -46,9 +44,6 @@ function nextInLine(state: GameState): number {
 /** Who would join next. */
 export const nextRecruit = (state: GameState): StudentProfile => recruit(nextInLine(state));
 
-/** Whether there is room for one more in the main group. */
-export const mainHasRoom = (state: GameState): boolean => state.lineUp.length < MAX_IN_GROUP;
-
 /** The main group if the next person joined it, as the beginner they are. */
 export function withNext(state: GameState): Student[] {
   const students = dancersIn(state, state);
@@ -65,14 +60,14 @@ export function withNextTrained(state: GameState): Student[] {
 
 /**
  * Hires the next person in line, a beginner at everything. They take the place that opens up on the end of the main
- * group, or join no group if it is full. Unchanged if the studio is full or the money is short.
+ * group, which has room for the whole studio. Unchanged if the studio is full or the money is short.
  */
 export function hire(state: GameState): GameState {
   const cost = hireCost(state.students.length);
   if (state.students.length >= MAX_STUDIO || cost > state.money) return state;
   const n = nextInLine(state);
   const { id, startingXp } = recruit(n);
-  return { ...state, money: state.money - cost, students: [...state.students, { id, xp: { ...startingXp } }], lineUp: mainHasRoom(state) ? [...state.lineUp, id] : state.lineUp, recruitsMet: n + 1 };
+  return { ...state, money: state.money - cost, students: [...state.students, { id, xp: { ...startingXp } }], lineUp: [...state.lineUp, id], recruitsMet: n + 1 };
 }
 
 /** Lets a dancer go for good, skills and all, with no refund. They leave every group, and the others close up in the same order. Unchanged if they are the last one. */

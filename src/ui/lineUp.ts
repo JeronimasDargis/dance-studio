@@ -49,7 +49,8 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
     const row = all.findIndex((r) => r.includes(place));
     const along = `${ordinal(all[row].indexOf(place) + 1)} of ${all[row].length} from the left`;
     if (all.length === 1) return along;
-    return `${row === 0 ? 'front' : row === all.length - 1 ? 'back' : 'middle'} row, ${along}`;
+    const between = all.length === 3 ? 'middle' : ordinal(row + 1);
+    return `${row === 0 ? 'front' : row === all.length - 1 ? 'back' : between} row, ${along}`;
   };
 
   function swap(a: number, b: number): void {

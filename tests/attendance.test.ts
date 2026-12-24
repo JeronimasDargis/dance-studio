@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import secondSave from './fixtures/save-v2.json?raw';
 import { absenceChances, correctRegister, fillRegister, finishRehearsal, markDancer, openRegister, unmarked, whoIsAway, whoIsHere, wrongMarks } from '../src/core/attendance';
-import { chooseGroup, createGroup, dancersIn, MAIN } from '../src/core/groups';
+import { chooseGroup, createGroup, dancersIn, MAIN, MAX_IN_GROUP } from '../src/core/groups';
 import { danceOf, groupKnowledge, knowledgeOf, knowsAll, knowsNothing, learn } from '../src/core/knowledge';
 import { settleCompetition, xpForLevel, type GameState } from '../src/core/progression';
 import { mixSeed } from '../src/core/rng';
@@ -110,7 +110,7 @@ describe('learning a dance', () => {
 
 describe('who is away', () => {
   it('is usually nobody, sometimes one or two, and never the whole group', () => {
-    for (let size = 1; size <= 10; size++) {
+    for (let size = 1; size <= MAX_IN_GROUP; size++) {
       const counts = [0, 0, 0];
       for (let n = 0; n < 6000; n++) {
         const away = whoIsAway(mixSeed(n, 11), n % 40, ids(size));
@@ -221,7 +221,7 @@ describe('confusion and the score', () => {
     }
   });
 
-  it.each([1, 4, 10])('costs a group of %i points at every level, and more the fewer who know it', (size) => {
+  it.each([1, 4, 10, 15])('costs a group of %i points at every level, and more the fewer who know it', (size) => {
     for (const level of [1, 6, 12, 20]) {
       const dancers = team(level, size);
       const score = (lost: number) => mean(Array.from({ length: 300 }, (_, seed) => judgePerformance(routine, dancers, seed, dancers.map((_, i) => all(i >= lost))).score));

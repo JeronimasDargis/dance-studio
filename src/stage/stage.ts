@@ -13,6 +13,8 @@ export interface Shot {
   height: number;
   /** Camera height. */
   from: number;
+  /** Goes higher than `from` if that is what it takes to look down this steeply: metres up for each metre back. */
+  tilt?: number;
 }
 
 /** The one 3D view in the game. Screens borrow its canvas rather than each making their own. */
@@ -20,7 +22,7 @@ export class Stage {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(28, 1, 0.1, 80);
+  private readonly camera = new PerspectiveCamera(28, 1, 0.1, 160);
   private readonly studio = buildStudio();
   private readonly theatre = buildTheatre();
   private readonly resize = new ResizeObserver(() => this.fit());
@@ -57,9 +59,9 @@ export class Stage {
     if (!inStudio) this.theatre.setBackdrop(place);
   }
 
-  /** Makes room for a big team: metres added to each side of the theatre, and to the depth of the studio. */
+  /** Makes room for a big team: metres added to each side of the theatre, and to the depth of the studio. Shadows reach further in both. */
   setRoom(wider: number, deeper: number): void {
-    this.theatre.widen(wider);
+    this.theatre.widen(wider, deeper);
     this.studio.deepen(deeper);
   }
 
@@ -81,7 +83,7 @@ export class Stage {
   render(shot: Shot): void {
     const half = Math.tan((this.camera.fov * Math.PI) / 360);
     const distance = Math.max(shot.height / 2 / half, shot.width / 2 / (half * this.camera.aspect));
-    this.camera.position.set(shot.x, shot.from, distance);
+    this.camera.position.set(shot.x, Math.max(shot.from, (shot.tilt ?? 0) * distance), distance);
     this.camera.lookAt(shot.x, shot.y, 0);
     this.renderer.render(this.scene, this.camera);
   }

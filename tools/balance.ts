@@ -3,14 +3,14 @@
  * of it with `npm run balance -- routines`, `game`, `stuck`, `steps`, `team`, `groups`, `studio` or `rehearsals`.
  */
 import { finishRehearsal, fillRegister, openRegister } from '../src/core/attendance';
-import { changeWork, createGroup, dancersIn, deleteGroup, editGroup, MAIN, MAX_IN_GROUP } from '../src/core/groups';
+import { changeWork, createGroup, dancersIn, deleteGroup, MAIN, MAX_IN_GROUP, MAX_STUDIO } from '../src/core/groups';
 import { groupKnowledge, knowsAll } from '../src/core/knowledge';
 import { entryProblem, isUnlocked, medalFor, settleCompetition, skillLevel, train, trainingCost, xpForLevel, type GameState } from '../src/core/progression';
 import { createRng, mixSeed } from '../src/core/rng';
 import { hasRoom, OPEN_PLACES } from '../src/core/routine';
 import { newGame } from '../src/core/save';
 import { judgePerformance, likelyScore, sizeMultiplier } from '../src/core/scoring';
-import { dismiss, hire, hireCost, MAX_STUDIO } from '../src/core/team';
+import { dismiss, hire, hireCost } from '../src/core/team';
 import { OUTCOMES, SKILLS, TRICK_TYPES, type Outcome, type Skill, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { MOVES, typeOf, type MoveDefinition } from '../src/data/moves';
@@ -81,10 +81,6 @@ interface Plan {
   /** Sub-groups to consider, as lists of ids. Whichever scores best performs, the main group included unless `neverMain` is set. */
   squads?: (state: GameState) => string[][];
   neverMain?: boolean;
-  /** After the tenth, whether hires come before classes or wait until the main group has nothing left to learn. */
-  extras?: 'first' | 'last';
-  /** Puts the ten strongest in the main group before every competition. */
-  bestTen?: boolean;
   /** Plays on at least this long, to see how long a studio takes to fill. */
   until?: number;
   /**
@@ -110,13 +106,6 @@ function choosePerformers(state: GameState, { squads, neverMain }: Plan): GameSt
 const likelyBest = (students: readonly Student[]) => likelyScore(bestRoutine(students), students);
 
 const mainOf = (state: GameState) => dancersIn(state, state);
-
-/** Puts the ten who do best alone in the main group. */
-function pickTen(state: GameState): GameState {
-  if (state.students.length <= MAX_IN_GROUP) return state;
-  const worth = new Map(state.students.map((s) => [s.id, likelyBest([s])]));
-  return editGroup(state, MAIN, '', [...worth.keys()].sort((a, b) => worth.get(b)! - worth.get(a)!).slice(0, MAX_IN_GROUP));
-}
 
 /** Lets the least useful dancers go until `size` are left. */
 function cutTo(state: GameState, size: number): GameState {
@@ -151,7 +140,6 @@ function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan)
   /** The competition after which the studio first had this many dancers. */
   const grewTo: number[] = [];
   for (let n = 1; n <= 150; n++) {
-    if (plan?.bestTen) state = pickTen(state);
     if (plan) state = choosePerformers(state, plan);
     const dancers = dancersIn(state);
     if (won === Infinity && dancers.length < state.students.length) small++;
@@ -191,9 +179,7 @@ function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan)
     const last = hires.at(-1);
     if (last && !last.paysAt && likelyBest(mainOf(state)) > likelyBest(mainOf(state).filter((s) => s.id !== last.id))) last.paysAt = n;
     if (plan && n >= plan.from && state.students.length < plan.size) {
-      const extra = state.students.length >= MAX_IN_GROUP;
-      const learnt = () => mainOf(state).every((s) => SKILLS.every((skill) => skillLevel(s.xp[skill]) >= 20));
-      if (extra ? plan.extras === 'first' || learnt() : !last || last.paysAt) {
+      if (!last || last.paysAt) {
         const cost = hireCost(state.students.length);
         if (state.money - reserve >= cost) {
           const before = likelyBest(mainOf(state));
@@ -255,7 +241,7 @@ function teamSizes() {
   console.log(`\nCompetitions to win the final (median of ${count} players who train), and likely score after ${mark.join(', ')}`);
   const plans: [string, Plan][] = [
     ['cut to 1', { size: 1, from: 1 }], ['cut to 2', { size: 2, from: 1 }], ['cut to 3', { size: 3, from: 1 }], ['stay at 4', { size: 4, from: 1 }],
-    ...[1, 8, 15].flatMap((from) => [5, 7, 10].map((size): [string, Plan] => [`grow to ${size}, hiring from ${from}`, { size, from }])),
+    ...[1, 8, 15].flatMap((from) => [5, 7, 10, 15].map((size): [string, Plan] => [`grow to ${size}, hiring from ${from}`, { size, from }])),
   ];
   for (const [label, plan] of plans) {
     const runs = players(count, plan);
@@ -290,11 +276,13 @@ function groups() {
     ['main group only, 4 dancers', { size: 4, from: 1 }],
     ['main group only, growing to 7', { size: 7, from: 8 }],
     ['main group only, growing to 10', { size: 10, from: 8 }],
+    ['main group only, growing to 15', { size: 15, from: 8 }],
     ...[1, 2, 3].map((n): [string, Plan] => [`same strongest ${n}, all the money on them`, { size: 4, from: 1, squads: () => [core(n)], neverMain: true, classes: (_, s) => core(n).includes(s.id) }]),
     ...[1, 2, 3].map((n): [string, Plan] => [`the same, whole team when it does better (${n})`, { size: 4, from: 1, squads: () => [core(n)], classes: (_, s) => core(n).includes(s.id) }]),
     ['train all, whichever few score best', { size: 4, from: 1, squads: best(3, 2, 1) }],
     ['the same, growing to 7', { size: 7, from: 8, squads: best(6, 5, 4, 3) }],
     ['the same, growing to 10', { size: 10, from: 8, squads: best(9, 7, 5, 4) }],
+    ['the same, growing to 15', { size: 15, from: 8, squads: best(12, 10, 7, 4) }],
     ...TRICK_TYPES.map((trick): [string, Plan] => [`whole team trains only ${trick} and timing`, { size: 4, from: 1, classes: (_, _s, skill) => skill === trick || skill === 'timing' }]),
     ...[2, 3].map((n): [string, Plan] => [`${n} leap specialists only`, { size: 4, from: 1, squads: () => [core(n)], neverMain: true, classes: (_, s, skill) => core(n).includes(s.id) && (skill === 'leap' || skill === 'timing') }]),
     ...[6, 9].map((size): [string, Plan] => [`3 specialist groups from ${size}, best one goes`, { size, from: 1, squads: specialists, neverMain: true, classes: (state, s, skill) => skill === 'timing' || skill === trickOf(state, s) }]),
@@ -319,24 +307,15 @@ function groups() {
 function studio() {
   const costs = Array.from({ length: MAX_STUDIO - 4 }, (_, i) => hireCost(i + 4));
   console.log(`\nHiring from 4 to ${MAX_STUDIO}: ${costs.map((c, i) => `${i + 5}th £${c}`).join(', ')}`);
-  console.log(`  up to ${MAX_IN_GROUP}: £${costs.slice(0, MAX_IN_GROUP - 4).reduce((a, b) => a + b, 0)}, after that: £${costs.slice(MAX_IN_GROUP - 4).reduce((a, b) => a + b, 0)}`);
-  const inMain = (state: GameState, s: Student) => state.lineUp.includes(s.id);
-  const full = { size: MAX_STUDIO, from: 8, until: 100 };
-  const plans: [string, Plan][] = [
-    ['4 dancers', { size: 4, from: 1 }],
-    ['10 dancers', { size: 10, from: 8 }],
-    [`${MAX_STUDIO}, extras once the main group is trained`, { ...full, extras: 'last', classes: inMain }],
-    [`${MAX_STUDIO} as soon as possible, main group trained`, { ...full, extras: 'first', classes: inMain }],
-    [`${MAX_STUDIO} as soon as possible, all trained, best ten go`, { ...full, extras: 'first', bestTen: true }],
-  ];
-  const mark = [10, 20, 30, 40, 50];
+  console.log(`  up to 10: £${costs.slice(0, 6).reduce((a, b) => a + b, 0)}, after that: £${costs.slice(6).reduce((a, b) => a + b, 0)}`);
+  const mark = [10, 20, 30, 40, 50, 75, 100];
   console.log(`Competitions to win the final (median of 40 players who train), prizes won by then, competitions before reaching 10 and ${MAX_STUDIO} dancers, and likely score after ${mark.join(', ')}`);
-  for (const [label, plan] of plans) {
-    const runs = players(40, plan);
+  for (const size of [4, 10, MAX_STUDIO]) {
+    const runs = players(40, { size, from: 8, until: 100 });
     const wins = runs.map((r) => r.n).sort((a, b) => a - b);
     console.log(
-      `  ${label.padEnd(50)} ${wins[20]} (10-90%: ${wins[4]}-${wins[36]})  £${median(runs.map((r) => r.prizes))}  ` +
-        `${[MAX_IN_GROUP, MAX_STUDIO].map((k) => median(runs.map((r) => r.grewTo[k]))).join(' / ').replaceAll('Infinity', 'never')}  ${mark.map((n) => median(runs.map((r) => r.likelyAt[n]))).join(' ')}`,
+      `  ${`${size} dancers`.padEnd(12)} ${wins[20]} (10-90%: ${wins[4]}-${wins[36]})  £${median(runs.map((r) => r.prizes))}  ` +
+        `${[10, MAX_STUDIO].map((k) => median(runs.map((r) => r.grewTo[k]))).join(' / ').replaceAll('Infinity', 'never')}  ${mark.map((n) => median(runs.map((r) => r.likelyAt[n]))).join(' ')}`,
     );
   }
 }
@@ -352,7 +331,7 @@ function rehearsals() {
   }
   const ways: [string, Plan['rehearses']][] = [['everyone always knows it, as before', undefined], ['one rehearsal of each new dance', 'once'], ['rehearses until everyone knows it', 'until'], ['never rehearses', 'never']];
   console.log('\nCompetitions to win the final (players who train), up to the final: new or changed dances, rehearsals, and competitions with somebody confused');
-  for (const [size, count] of [[4, 300], [10, 60]]) {
+  for (const [size, count] of [[4, 300], [10, 60], [15, 40]]) {
     for (const [label, rehearses] of ways) {
       const runs = players(count, { size, from: size === 4 ? 1 : 8, stops: true, rehearses });
       const wins = runs.map((r) => r.n).sort((a, b) => a - b);
@@ -391,16 +370,21 @@ function stuck() {
   };
   const alone = cutTo(newGame(1), 1).students;
   const beginner: Student[] = [{ ...start[0], xp: { turn: 0, leap: 0, jump: 0, timing: 0 } }];
-  let crowd: GameState = newGame(1);
-  while (crowd.students.length < MAX_IN_GROUP) crowd = hire({ ...crowd, money: 1e4 });
+  const crowdOf = (size: number) => {
+    let crowd: GameState = newGame(1);
+    while (crowd.students.length < size) crowd = hire({ ...crowd, money: 1e4 });
+    return crowd.students;
+  };
   const hopeless: [string, (seed: number) => MoveDefinition[], Student[]?][] = [
     ['sensible routine, step places used', () => bestRoutine(start)],
     ['sensible routine, eight moves', () => bestRoutine(start, 0)],
     ['easiest moves only', () => easy],
     ['eight moves picked at random', (seed) => random(createRng(seed))],
     ['hardest moves only', () => hard],
-    ['ten dancers, all untrained', () => bestRoutine(crowd.students), crowd.students],
-    ['ten dancers, random moves', (seed) => random(createRng(seed)), crowd.students],
+    ...[10, MAX_IN_GROUP].flatMap((size): typeof hopeless => {
+      const crowd = crowdOf(size);
+      return [[`${size} dancers, all untrained`, () => bestRoutine(crowd), crowd], [`${size} dancers, random moves`, (seed) => random(createRng(seed)), crowd]];
+    }),
     ['one dancer left', () => bestRoutine(alone), alone],
     ['one dancer left, eight moves', () => bestRoutine(alone, 0), alone],
     ['one dancer left, random moves', (seed) => random(createRng(seed)), alone],

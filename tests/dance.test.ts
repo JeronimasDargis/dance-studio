@@ -552,7 +552,7 @@ describe('a confused dancer', () => {
     for (let beat = 0; beat < usual.totalBeats; beat += 0.25) for (const d of [1, 2]) expect(now.place(d, beat, newPlacement())).toEqual(usual.place(d, beat, newPlacement()));
   });
 
-  it.each([2, 4, 7, 10])('never bumps into the rest of a group of %i, whoever is lost', (size) => {
+  it.each([2, 4, 7, 10, 11, 13, 15])('never bumps into the rest of a group of %i, whoever is lost', (size) => {
     const spots = formation(size);
     let closest = Infinity;
     for (let seed = 0; seed < 6; seed++) {
@@ -582,10 +582,11 @@ it('sorts every formation into rows, front first and left to right', () => {
   expect(rows(formation(1))).toEqual([[0]]);
   expect(rows(formation(4))).toEqual([[0, 2], [1, 3]]);
   expect(rows(formation(10))).toEqual([[0, 3, 6, 9], [1, 4, 7], [2, 5, 8]]);
-  for (let size = 1; size <= 10; size++) expect(rows(formation(size)).flat().sort((a, b) => a - b)).toEqual(formation(size).map((_, i) => i));
+  expect(rows(formation(15))).toEqual([[0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11]]);
+  for (let size = 1; size <= 15; size++) expect(rows(formation(size)).flat().sort((a, b) => a - b)).toEqual(formation(size).map((_, i) => i));
 });
 
-describe.each([1, 2, 3, 5, 6, 7, 8, 9, 10])('a team of %i', (size) => {
+describe.each([1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])('a team of %i', (size) => {
   const spots = formation(size);
 
   it('stands in a tidy, centred formation with nobody hidden behind another', () => {
@@ -593,7 +594,7 @@ describe.each([1, 2, 3, 5, 6, 7, 8, 9, 10])('a team of %i', (size) => {
     expect(Math.abs(spots.reduce((sum, s) => sum + s.x, 0) / size)).toBeLessThan(0.05);
     /** How far across the picture they appear, from a camera 15 metres away. */
     const seen = (s: { x: number; z: number }) => (s.x * 15) / (15 - s.z);
-    expect(reach(spots)).toBeLessThan(4.5);
+    expect(reach(spots)).toBeLessThan(size > 10 ? 6.5 : 4.5);
     spots.forEach((a, i) => spots.slice(0, i).forEach((b) => {
       // A body is about 0.3 metres wide.
       expect(Math.abs(seen(a) - seen(b))).toBeGreaterThan(0.5);

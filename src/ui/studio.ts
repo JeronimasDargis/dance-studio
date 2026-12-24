@@ -1,7 +1,7 @@
-import { activeGroup, allGroups, dancersIn, editGroup, groupsOf, MAIN, MAX_IN_GROUP } from '../core/groups';
+import { activeGroup, allGroups, dancersIn, editGroup, everyoneInMain, groupsOf, MAIN, MAX_STUDIO, notInMain } from '../core/groups';
 import { MAX_LEVEL, skillLevel, train, trainingCost } from '../core/progression';
 import { sizeMultiplier } from '../core/scoring';
-import { dismiss, hire, hireCost, mainHasRoom, MAX_STUDIO, MIN_STUDIO, nextRecruit, profiles, whoStandsWhere, withNext, withNextTrained } from '../core/team';
+import { dismiss, hire, hireCost, MIN_STUDIO, nextRecruit, profiles, whoStandsWhere, withNext, withNextTrained } from '../core/team';
 import { SKILLS, type Skill, type Student } from '../core/types';
 import { getProfile } from '../data/students';
 import { idle, newPlacement } from '../dance/director';
@@ -15,7 +15,7 @@ import { SKILL_NAMES } from './labels';
 import { likelyWith } from './likely';
 import { lineUpPanel } from './lineUp';
 import { portrait } from './portrait';
-import { FEW, roomShot } from './room';
+import { FEW, roomDepth, roomShot } from './room';
 import { groupTags, moveThrough, rosterTools } from './roster';
 
 /** Seconds two dancers take to change places. */
@@ -41,10 +41,20 @@ export function studioScreen(app: App): Screen {
   const joining = h('section', { class: 'joining', 'aria-labelledby': 'joining-title' });
   const heading = h('h2', { id: 'students-title' });
   const lineUpPlan = lineUpPanel(app, () => walk());
-  const groups = groupBar(app, 'On the floor', () => {
-    lineUp();
-    draw();
-  });
+  const groups = groupBar(
+    app,
+    'On the floor',
+    () => {
+      lineUp();
+      draw();
+    },
+    () => {
+      // A group could once hold only ten, so a full studio may have others waiting.
+      const others = app.state.active === MAIN ? notInMain(app.state) : [];
+      const who = others.length === 1 ? getProfile(others[0]).name : `the other ${others.length}`;
+      return others.length > 0 && h('button', { class: 'quiet', 'data-key': 'add-rest', 'aria-label': `Add ${who} to the main group`, on: { click: addRest } }, `+ Add ${who}`);
+    },
+  );
   const element = h(
     'main',
     { class: 'studio' },
@@ -77,14 +87,21 @@ export function studioScreen(app: App): Screen {
     if (app.state === before) return;
     const { students } = app.state;
     const { id } = students.at(-1)!;
-    const placed = app.state.lineUp.includes(id);
     // Never hire someone into a list that hides them.
     if (!roster.list().includes(students.at(-1)!)) roster.showEveryone();
-    announce(`${getProfile(id).name} joined ${placed ? 'the main group' : 'the studio, in no group yet'}. You have ${plural(students.length, 'dancer')} and ${money(app.state.money)} left.`);
+    announce(`${getProfile(id).name} joined the main group. You have ${plural(students.length, 'dancer')} and ${money(app.state.money)} left.`);
     lineUp();
     // The hire button goes once the studio is full, so give the focus somewhere to land.
     draw(students.length >= MAX_STUDIO ? `remove-${id}` : undefined);
   };
+  function addRest(): void {
+    const others = notInMain(app.state);
+    app.update(everyoneInMain(app.state));
+    announce(`${plural(others.length, 'dancer')} added. The main group has ${plural(app.state.lineUp.length, 'dancer')}.`);
+    lineUp();
+    draw();
+    element.querySelector<HTMLElement>('[data-key=group-edit]')?.focus();
+  }
   const ask = (id: string | null, focusKey: string) => {
     leaving = id;
     draw(focusKey);
@@ -144,7 +161,6 @@ export function studioScreen(app: App): Screen {
     const { students, money: funds } = app.state;
     if (students.length >= MAX_STUDIO) return [h('div', {}, h('h2', { id: 'joining-title' }, 'The studio is full'), h('p', {}, `${MAX_STUDIO} dancers is the most a studio can employ.`))];
     const main = dancersIn(app.state, app.state);
-    const room = mainHasRoom(app.state);
     const next = nextRecruit(app.state);
     const cost = hireCost(students.length);
     const short = cost > funds;
@@ -153,14 +169,10 @@ export function studioScreen(app: App): Screen {
       h(
         'dl',
         { class: 'forecast' },
-        room
-          ? [
-              fact('Likely score now', main.length ? points(likely(main)) : '-'),
-              fact(`When ${next.name} joins`, points(likely(withNext(app.state)))),
-              main.length > 0 && fact('Once they catch up', points(likely(withNextTrained(app.state)))),
-              fact('Size bonus', `${times(main.length)} to ${times(main.length + 1)}`),
-            ]
-          : [fact('Main group', `Full, ${main.length} of ${MAX_IN_GROUP}`), fact('Studio', `${students.length} of ${MAX_STUDIO}`)],
+        fact('Likely score now', main.length ? points(likely(main)) : '-'),
+        fact(`When ${next.name} joins`, points(likely(withNext(app.state)))),
+        main.length > 0 && fact('Once they catch up', points(likely(withNextTrained(app.state)))),
+        fact('Size bonus', `${times(main.length)} to ${times(main.length + 1)}`),
       ),
       h(
         'button',
@@ -177,7 +189,7 @@ export function studioScreen(app: App): Screen {
         },
         `Hire ${next.name} for ${money(cost)}`,
       ),
-      h('p', { class: 'forecast-note' }, `${room ? `${withRoutine()}. A score is the average dancer's points times the size bonus. Anyone new joins the main group.` : `${next.name} will be in no group until you choose them for one.`} Each hire costs ${money(hireCost(1))} for every dancer in the studio.`),
+      h('p', { class: 'forecast-note' }, `${withRoutine()}. A score is the average dancer's points times the size bonus. Anyone new joins the main group. Each hire costs ${money(hireCost(1))} for every dancer in the studio.`),
     ];
   }
 
@@ -267,7 +279,7 @@ export function studioScreen(app: App): Screen {
   const lineUp = () => {
     team = profiles(dancersIn(app.state));
     app.stage.setCast(team);
-    app.stage.setRoom(0, team.length > 6 ? 1.4 : 0);
+    app.stage.setRoom(0, roomDepth(team.length));
     walks = targets().map((to) => ({ from: to, to, round: 0 }));
     lineUpPlan.draw();
     refill(nobody, team.length ? [] : [h('p', {}, `Nobody is in ${activeGroup(app.state).name}. It keeps its routine, but it cannot perform until you choose dancers for it.`), h('button', { class: 'primary', on: { click: () => groups.edit() } }, 'Choose dancers')]);

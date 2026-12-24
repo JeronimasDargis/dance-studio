@@ -18,7 +18,7 @@ export function movePoints(difficulty: number): number {
  * extra dancer only helps once they are nearly as good as the rest. Below four it falls away fast,
  * so dropping the weakest dancer costs points, but one beginner can still win the first medal.
  */
-export const SIZE_MULTIPLIER: readonly number[] = [0, 2.8, 3.1, 3.45, 4, 4.17, 4.37, 4.56, 4.74, 4.91, 5.06];
+export const SIZE_MULTIPLIER: readonly number[] = [0, 2.8, 3.1, 3.45, 4, 4.17, 4.37, 4.56, 4.74, 4.91, 5.06, 5.2, 5.33, 5.45, 5.56, 5.66];
 
 export function sizeMultiplier(teamSize: number): number {
   return SIZE_MULTIPLIER[Math.min(teamSize, SIZE_MULTIPLIER.length - 1)];

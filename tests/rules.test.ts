@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import oldSave from './fixtures/save-v1.json?raw';
 import secondSave from './fixtures/save-v2.json?raw';
 import { createRng, mixSeed } from '../src/core/rng';
-import { activeGroup, allGroups, changeWork, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, groupsOf, MAIN, MAX_GROUP_NAME, MAX_GROUPS, MAX_IN_GROUP, nameProblem, suggestName } from '../src/core/groups';
+import { activeGroup, allGroups, changeWork, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, everyoneInMain, MAIN, MAX_GROUP_NAME, MAX_GROUPS, MAX_IN_GROUP, MAX_STUDIO, nameProblem, notInMain, suggestName } from '../src/core/groups';
 import { cleanName, MAX_NAME } from '../src/core/names';
 import { deleteRoutine, findSaved, hasUnsavedWork, isChanged, loadRoutine, renameRoutine, saveRoutine } from '../src/core/savedRoutines';
 import { expectedTimingShare, MAX_TIMING_CHANGE, ON_BEAT, rollTiming, timingGrade, timingShare, timingSpread, WORST_TIMING } from '../src/core/timing';
@@ -16,7 +16,7 @@ import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types'
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
 import { findProfile, recruit, STUDENTS } from '../src/data/students';
-import { dismiss, hire, hireCost, mainHasRoom, MAX_STUDIO, nextRecruit, swapPlaces, profiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
+import { dismiss, hire, hireCost, nextRecruit, swapPlaces, profiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
 
@@ -518,7 +518,7 @@ describe('the team', () => {
     const damaged = read({ students: [{ id: 'mei', xp }, { id: 'mei', xp }, { id: 'ghost', xp }, { id: 'recruit-2' }, 4] });
     expect(damaged.students).toEqual([{ id: 'mei', xp }, { id: 'recruit-2', xp: { turn: 0, leap: 0, jump: 0, timing: 0 } }]);
     expect(read({ students: [] }).students).toEqual(newGame(1).students);
-    // More than the limit: nobody is lost, only ten are in the main group, and hiring waits until there is room.
+    // More than the limit: nobody is lost, only as many as fit are in the main group, and hiring waits until there is room.
     const crowd = read({ money: 1e6, students: Array.from({ length: 30 }, (_, i) => ({ id: `recruit-${i}`, xp })) });
     expect(crowd.students).toHaveLength(30);
     expect(crowd.lineUp).toHaveLength(MAX_IN_GROUP);
@@ -551,8 +551,8 @@ describe('the line-up', () => {
 
   it('never changes what happens to anyone, or what it is worth', () => {
     let state = rich;
-    while (mainHasRoom(state)) state = hire(state);
-    const moved = swapPlaces(swapPlaces(swapPlaces(state, 0, 9), 3, 4), 1, 8);
+    while (hire(state) !== state) state = hire(state);
+    const moved = swapPlaces(swapPlaces(swapPlaces(state, 0, 14), 3, 4), 1, 12);
     expect(moved.students).toBe(state.students);
     expect(judgePerformance(routine, moved.students, 5)).toEqual(judgePerformance(routine, state.students, 5));
     const result = judgePerformance(routine, state.students, 5);
@@ -676,7 +676,7 @@ describe('groups', () => {
     expect(settleCompetition(back, COMPETITIONS[0], result).state.students).toEqual(settleCompetition(rich, COMPETITIONS[0], result).state.students);
   });
 
-  it('puts a hire in the main group while it has room, and takes a leaver out of every group', () => {
+  it('puts a hire in the main group, and takes a leaver out of every group', () => {
     const five = hire(two);
     expect(five.lineUp).toHaveLength(5);
     expect(activeGroup(five).lineUp).toEqual(['felix', 'rowan']);
@@ -690,30 +690,39 @@ describe('groups', () => {
     expect(activeGroup(editGroup(left, 'group-2', 'Solo', ['mei'])).lineUp).toEqual(['mei']);
   });
 
-  it('keeps the main group at ten, and hires beyond it into no group', () => {
+  it('has room for the whole studio in every group', () => {
+    let s = two;
+    while (hire(s) !== s) s = hire(s);
+    const everyone = s.students.map((d) => d.id);
+    expect(everyone).toHaveLength(MAX_STUDIO);
+    expect(s.lineUp).toEqual(everyone);
+    const big = editGroup(s, 'group-1', 'Leapers', everyone);
+    expect(activeGroup(big).lineUp).toHaveLength(MAX_IN_GROUP);
+    expect(MAX_IN_GROUP).toBe(MAX_STUDIO);
+    // All of them perform, and all of them learn from it.
+    const result = judgePerformance(routine, dancersIn(big), 5);
+    expect(result.moves[0].points).toHaveLength(MAX_STUDIO);
+    expect(settleCompetition(big, COMPETITIONS[0], result).state.students.every((d, i) => d !== big.students[i])).toBe(true);
+    expect(reread(big)).toEqual(big);
+    // Coming out of a group is not leaving the studio, and going back is allowed.
+    const out = editGroup(big, MAIN, '', everyone.slice(1));
+    expect([out.lineUp.length, out.students]).toEqual([MAX_STUDIO - 1, big.students]);
+    expect(editGroup(out, MAIN, '', everyone).lineUp).toEqual([...everyone.slice(1), everyone[0]]);
+  });
+
+  it('loads a studio from when a group held ten as it was, and adds the rest only when asked', () => {
     let s = rich;
-    while (mainHasRoom(s)) s = hire(s);
-    const ten = s.lineUp;
-    const eleven = hire(s);
-    const { id } = eleven.students.at(-1)!;
-    expect(eleven.students).toHaveLength(11);
-    expect(eleven.lineUp).toBe(ten);
-    expect(groupsOf(eleven, id)).toEqual([]);
-    expect(dancersIn(eleven)).toHaveLength(MAX_IN_GROUP);
-    // No room until someone comes out, and coming out of a group is not leaving the studio.
-    expect(editGroup(eleven, MAIN, '', [...ten, id])).toBe(eleven);
-    expect(createGroup(eleven, 'Crowd', [...ten, id])).toBe(eleven);
-    const placed = editGroup(eleven, MAIN, '', [...ten.slice(1), id]);
-    expect(placed.lineUp).toEqual([...ten.slice(1), id]);
-    expect(placed.students).toBe(eleven.students);
-    expect(groupsOf(placed, ten[0])).toEqual([]);
-    expect(reread(placed)).toEqual(placed);
-    // Only those who danced learn from it, and the rest wait where they are.
-    const { state } = settleCompetition(placed, COMPETITIONS[0], judgePerformance(routine, dancersIn(placed), 5));
-    expect(state.students.filter((d, i) => d !== placed.students[i])).toHaveLength(MAX_IN_GROUP);
-    expect(state.students[0]).toBe(placed.students[0]);
-    // The hire's forecast is about the main group alone.
-    expect(withNext(dismiss(placed, id))).toHaveLength(MAX_IN_GROUP);
+    while (hire(s) !== s) s = hire(s);
+    const ten = s.lineUp.slice(0, 10).reverse();
+    const old = reread({ ...s, lineUp: ten });
+    expect(old.lineUp).toEqual(ten);
+    expect(notInMain(old)).toEqual(s.lineUp.slice(10));
+    const all = everyoneInMain(old);
+    expect(all.lineUp).toEqual([...ten, ...s.lineUp.slice(10)]);
+    expect(all.students).toBe(old.students);
+    expect(notInMain(all)).toEqual([]);
+    // Someone who was not chosen stays out until the player says so.
+    expect(hire({ ...dismiss(old, s.lineUp[14]), money: 1e6 }).lineUp).toHaveLength(11);
   });
 
   it('can lose everyone from the main group and still go on', () => {
@@ -802,6 +811,9 @@ describe('team size and the score', () => {
   });
 
   it('gives a bigger bonus to a bigger team, but less than its share', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(sizeMultiplier)).toEqual([2.8, 3.1, 3.45, 4, 4.17, 4.37, 4.56, 4.74, 4.91, 5.06]);
+    // Each dancer from the eighth on adds a little less than the one before.
+    for (let size = 8; size <= MAX_IN_GROUP; size++) expect(sizeMultiplier(size) - sizeMultiplier(size - 1)).toBeLessThan(sizeMultiplier(size - 1) - sizeMultiplier(size - 2));
     for (let size = 2; size <= MAX_IN_GROUP; size++) expect(sizeMultiplier(size)).toBeGreaterThan(sizeMultiplier(size - 1));
     for (let size = 5; size <= MAX_IN_GROUP; size++) expect(teamScore(100 * size, size)).toBeLessThan(100 * size);
   });

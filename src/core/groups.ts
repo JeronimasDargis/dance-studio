@@ -5,8 +5,10 @@ import type { Student } from './types';
 /** How many sub-groups a studio can have beside its main group. */
 export const MAX_GROUPS = 3;
 export const MAX_GROUP_NAME = 20;
-/** The most dancers a group can have, and so the most there can ever be on stage. */
-export const MAX_IN_GROUP = 10;
+/** The most dancers a studio can employ. Change it here and everything follows. A save with more keeps them all, but cannot hire. */
+export const MAX_STUDIO = 15;
+/** The most dancers a group can have, and so the most there can ever be on stage. Any group has room for the whole studio. */
+export const MAX_IN_GROUP = MAX_STUDIO;
 /** The id of the main group, which is always there. */
 export const MAIN = 'main';
 export const MAIN_NAME = 'Main group';
@@ -105,6 +107,12 @@ export function editGroup(state: GameState, id: string, typed: string, members: 
   const lineUp = placesFor(state, members, group.lineUp);
   return fits(lineUp) ? changeGroup(state, id, { name: cleanName(typed, MAX_GROUP_NAME), lineUp }) : state;
 }
+
+/** Everyone in the studio who is not in the main group, as far as there is room for them. */
+export const notInMain = (state: GameState): string[] => state.students.map((s) => s.id).filter((id) => !state.lineUp.includes(id)).slice(0, Math.max(0, MAX_IN_GROUP - state.lineUp.length));
+
+/** Puts the rest of the studio in the main group, behind those already in it. */
+export const everyoneInMain = (state: GameState): GameState => ({ ...state, lineUp: [...state.lineUp, ...notInMain(state)] });
 
 /** Deletes a sub-group. Its dancers stay in the studio, and the main group takes its place on the floor. */
 export function deleteGroup(state: GameState, id: string): GameState {

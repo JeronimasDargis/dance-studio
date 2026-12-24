@@ -10,6 +10,15 @@ function stagger(count: number, step: number, rows: readonly number[]): Spot[] {
   return Array.from({ length: count }, (_, i) => ({ x: (i - (count - 1) / 2) * step, z: rows[i % rows.length] }));
 }
 
+/** Where the camera is for a crowd, near enough, in metres in front of the middle of the stage. */
+const EYE = 16;
+/** Four rows deep for a crowd. Nearer rows stand closer together and further ones wider apart, so the gaps look even from the front. */
+function fourRows(count: number): Spot[] {
+  const spots = stagger(count, 0.86, [3.15, 1.05, -1.05, -3.15]).map((s) => ({ ...s, x: s.x * (1 - s.z / EYE) }));
+  const middle = spots.reduce((sum, s) => sum + s.x, 0) / count;
+  return spots.map((s) => ({ ...s, x: s.x - middle }));
+}
+
 const FOUR: readonly Spot[] = [
   { x: -2.4, z: 1.05 },
   { x: -0.8, z: -1.15 },
@@ -24,6 +33,7 @@ export function formation(size: number): readonly Spot[] {
   if (size === 3) return stagger(3, 1.6, [-1.05, 1.05]);
   if (size === 4) return FOUR;
   if (size <= 6) return stagger(size, 1.4, [1.1, -1.1]);
+  if (size > 10) return fourRows(size);
   // Distance draws the back row in towards the middle, so spread it to keep everyone's gap on screen even.
   return stagger(size, 0.95, [2.1, 0, -2.1]).map((s) => (s.z < 0 ? { ...s, x: s.x * 1.12 } : s));
 }
