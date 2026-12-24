@@ -1,12 +1,13 @@
 import { makeClip, type Clip } from '../../dance/clip';
 import { JUMPS } from './jumps';
 import { LEAPS } from './leaps';
+import { STEPS } from './steps';
 import { TURNS } from './turns';
 import type { MoveDefinition } from './types';
 
 export type { MoveDefinition } from './types';
 
-export const MOVES: readonly MoveDefinition[] = [...TURNS, ...LEAPS, ...JUMPS];
+export const MOVES: readonly MoveDefinition[] = [...TURNS, ...LEAPS, ...JUMPS, ...STEPS];
 
 const byId = new Map(MOVES.map((m) => [m.id, m]));
 export const MOVE_IDS: ReadonlySet<string> = new Set(byId.keys());

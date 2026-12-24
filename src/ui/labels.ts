@@ -1,13 +1,14 @@
 import type { TimingGrade } from '../core/timing';
 import type { Medal, MoveType, Outcome, Skill } from '../core/types';
 
-export const TYPE_NAMES: Record<MoveType, string> = { turn: 'Turns', leap: 'Leaps', jump: 'Jumps' };
-export const SKILL_NAMES: Record<Skill, string> = { ...TYPE_NAMES, timing: 'Timing' };
+export const TYPE_NAMES: Record<MoveType, string> = { turn: 'Turns', leap: 'Leaps', jump: 'Jumps', step: 'Steps' };
+export const SKILL_NAMES: Record<Skill, string> = { turn: 'Turns', leap: 'Leaps', jump: 'Jumps', timing: 'Timing' };
 export const TIMING_NAMES: Record<TimingGrade, string> = { early: 'Early', on: 'On the beat', late: 'Late' };
 export const TYPE_NOTES: Record<MoveType, string> = {
-  turn: 'Spinning on the spot or along a line',
+  turn: 'On the spot or along a line',
   leap: 'Travelling through the air',
   jump: 'Straight up and down',
+  step: 'Grounded, and all timing',
 };
 export const OUTCOME_NAMES: Record<Outcome, string> = { clean: 'Clean', wobble: 'Wobble', stumble: 'Stumble', fall: 'Fall' };
 export const OUTCOME_MARKS: Record<Outcome, string> = { clean: '✓', wobble: '~', stumble: '!', fall: '✕' };

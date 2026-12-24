@@ -1,5 +1,5 @@
 import type { PerformanceResult } from './scoring';
-import { MOVE_TYPES, SKILLS, type Competition, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
+import { SKILLS, TRICK_TYPES, type Competition, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
 export const MAX_LEVEL = 20;
 
@@ -39,14 +39,18 @@ export function moveXp(difficulty: number, fell: boolean, factor: number): numbe
 
 export function xpEarned(result: PerformanceResult, dancerIndex: number, factor: number): SkillXp {
   const earned: SkillXp = { turn: 0, leap: 0, jump: 0, timing: 0 };
-  let all = 0;
+  let tricks = 0;
   for (const move of result.moves) {
     const xp = moveXp(move.difficulty, move.outcomes[dancerIndex] === 'fall', factor);
-    earned[move.type] += xp;
-    all += xp;
+    if (move.type === 'step') {
+      earned.timing += xp;
+    } else {
+      earned[move.type] += xp;
+      tricks += xp;
+    }
   }
-  // Every move trains timing, so it gets the average of the three move skills to grow at their pace.
-  earned.timing = Math.round(all / MOVE_TYPES.length);
+  // Every trick trains timing too, so it gets their average to grow at their pace. Steps train only timing.
+  earned.timing += Math.round(tricks / TRICK_TYPES.length);
   return earned;
 }
 
@@ -68,6 +72,8 @@ export interface SavedRoutine {
   /** Unique, ignoring capitals. */
   name: string;
   moves: string[];
+  /** The pose it finishes on. */
+  ending: string;
 }
 
 export interface GameState {
@@ -75,6 +81,8 @@ export interface GameState {
   students: Student[];
   /** The routine being worked on: move ids, in order. */
   routine: string[];
+  /** The pose the routine finishes on: an ending id. */
+  ending: string;
   /** Name of the saved routine being worked on, or null if it has never been saved. */
   routineName: string | null;
   savedRoutines: SavedRoutine[];
@@ -110,10 +118,10 @@ export function isUnlocked(state: GameState, competitions: readonly Competition[
 
 export const MIN_COMPETITION_MOVES = 4;
 
-/** Why a routine cannot be entered, or null if it can. */
+/** Why a routine cannot be entered, or null if it can. Steps are welcome but never required. */
 export function entryProblem(types: readonly MoveType[]): string | null {
   if (types.length < MIN_COMPETITION_MOVES) return `Judges want at least ${MIN_COMPETITION_MOVES} moves.`;
-  const missing = MOVE_TYPES.filter((t) => !types.includes(t));
+  const missing = TRICK_TYPES.filter((t) => !types.includes(t));
   if (missing.length) return `Judges want at least one ${missing.join(' and one ')}.`;
   return null;
 }

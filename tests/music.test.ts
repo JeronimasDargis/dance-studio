@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { getClip, MOVES } from '../src/data/moves';
 import { COUNT_IN, Director } from '../src/dance/director';
-import { arrange, BEATS_PER_BAR, FORM, FORM_BEATS, SWING, type Instrument, type Note } from '../src/music/arrangement';
+import { ENDING_HIT, ENDINGS, getEndingClip } from '../src/data/endings';
+import { arrange, RESOLVE, BEATS_PER_BAR, FORM, FORM_BEATS, SWING, type Instrument, type Note } from '../src/music/arrangement';
 import { follow } from '../src/music/clock';
 import { synthesise } from '../src/music/instruments';
 
@@ -49,7 +50,7 @@ describe('the arrangement', () => {
   it('has a bass note and a ride cymbal under every landing', () => {
     for (const move of MOVES) {
       const director = new Director([{ clip: getClip(move.id) }, { clip: getClip(move.id) }]);
-      const notes = arrange(COUNT_IN, director.bowStart, FORM.length / 2);
+      const notes = arrange(COUNT_IN, director.endStart, FORM.length / 2);
       for (const s of director.segments) {
         const under = notes.filter((n) => Math.abs(n.beat - (s.start + s.clip.accent)) < 1e-6).map((n) => n.instrument);
         expect(under, move.id).toEqual(expect.arrayContaining<Instrument>(['bass', 'ride']));
@@ -57,10 +58,20 @@ describe('the arrangement', () => {
     }
   });
 
-  it('ends on a held home chord under the bow', () => {
+  it('builds up to a home chord struck exactly as the ending is hit, and lets it ring', () => {
+    expect(RESOLVE).toBe(ENDING_HIT);
     const last = tune.at(-1)!;
-    expect(last.beat).toBe(LONG + 3);
-    expect(tune.filter((n) => n.beat === last.beat && n.instrument === 'vibes').length).toBeGreaterThan(3);
+    expect(last.beat).toBe(LONG + RESOLVE);
+    const chord = tune.filter((n) => n.beat === last.beat);
+    expect(chord.filter((n) => n.instrument === 'vibes').length).toBeGreaterThan(3);
+    expect(chord.find((n) => n.instrument === 'bass')!.pitch! % 12).toBe(5); // F, the home key
+    for (const n of chord) if (n.pitch) expect(n.length).toBeGreaterThanOrEqual(4);
+    // No bar of silence before it.
+    for (let beat = 0; beat < RESOLVE; beat++) expect(tune.some((n) => n.beat === LONG + beat && n.instrument === 'bass')).toBe(true);
+    for (const e of ENDINGS) {
+      const director = new Director([{ clip: getClip('saute') }], undefined, { clip: getEndingClip(e.id) });
+      expect(arrange(COUNT_IN, director.endStart).at(-1)!.beat).toBe(director.hitBeat);
+    }
   });
 });
 

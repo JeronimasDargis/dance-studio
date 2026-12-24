@@ -2,14 +2,18 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/core/rng';
 import { rollTiming } from '../src/core/timing';
-import { MAX_ROUTINE } from '../src/core/routine';
-import { MOVE_TYPES, OUTCOMES, type Outcome } from '../src/core/types';
-import { getClip, MOVES } from '../src/data/moves';
+import { DEFAULT_ENDING, MAX_ROUTINE } from '../src/core/routine';
+import { movePoints } from '../src/core/scoring';
+import { OUTCOMES, TRICK_TYPES, type Outcome } from '../src/core/types';
+import { ENDING_HIT, ENDING_HOLD, ENDINGS, getEndingClip } from '../src/data/endings';
+import { getClip, getMove, MOVES } from '../src/data/moves';
+import { BODY } from '../src/dance/body';
 import { newSample, spotting } from '../src/dance/clip';
 import { COUNT_IN, Director, FORMATION, newPlacement, type Placement } from '../src/dance/director';
 import { flatten, POSE_SIZE } from '../src/dance/pose';
 import { NEUTRAL } from '../src/dance/poses';
 import { Skeleton } from '../src/dance/skeleton';
+import tricks from './fixtures/tricks.json';
 
 const skeleton = new Skeleton();
 const v = new Vector3();
@@ -44,14 +48,53 @@ function biggestStep(director: Director, dancer: number, from: number, to: numbe
   return biggest;
 }
 
+/** The furthest a foot flat on the floor travels in a fiftieth of a beat, in metres. */
+function slide(director: Director, from: number, to: number): number {
+  let furthest = 0;
+  let before: Vector3[] | undefined;
+  for (let beat = from; beat <= to; beat += 0.02) {
+    const s = stand(director.place(0, beat, newPlacement()));
+    const now = s.legs.flatMap(({ ankle }) => [BODY.toe, -BODY.heel].map((z) => new Vector3(0, -BODY.ankle, z).applyMatrix4(ankle.matrixWorld)));
+    for (const foot of [0, 2]) {
+      const flat = [foot, foot + 1].every((i) => now[i].y < 0.006 && before && before[i].y < 0.006);
+      if (flat) furthest = Math.max(furthest, Math.hypot(now[foot].x - before![foot].x, now[foot].z - before![foot].z));
+    }
+    before = now;
+  }
+  return furthest;
+}
+const PLANTED = 0.02;
+
 describe('the list of moves', () => {
-  it('has ten of each type, covering difficulty 1 to 10', () => {
-    for (const type of MOVE_TYPES) {
+  it('has ten of each type of trick, covering difficulty 1 to 10', () => {
+    for (const type of TRICK_TYPES) {
       const difficulties = MOVES.filter((m) => m.type === type).map((m) => m.difficulty);
       expect(difficulties.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     }
-    expect(new Set(MOVES.map((m) => m.id)).size).toBe(30);
-    expect(new Set(MOVES.map((m) => m.name)).size).toBe(30);
+    expect(new Set(MOVES.map((m) => m.id)).size).toBe(40);
+    expect(new Set(MOVES.map((m) => m.name)).size).toBe(40);
+  });
+
+  it('has ten easy steps', () => {
+    expect(MOVES.filter((m) => m.type === 'step').map((m) => m.difficulty).sort()).toEqual([1, 1, 1, 2, 2, 2, 2, 3, 3, 3]);
+  });
+
+  // Recorded from the game as it was before steps were added.
+  it.each(Object.entries(tricks))('has left %s exactly as it was', (id, before) => {
+    const move = getMove(id);
+    const clip = getClip(id);
+    const { motion, ...facts } = before;
+    expect({
+      name: move.name, type: move.type, difficulty: move.difficulty, points: movePoints(move.difficulty), beats: move.beats, description: move.description,
+      crux: clip.crux, accent: clip.accent, onset: clip.onset, travel: clip.travel, rotation: clip.rotation,
+    }).toEqual(facts);
+    const s = newSample();
+    const sums = motion.map(() => 0);
+    for (let i = 0; i <= move.beats * 12; i++) {
+      clip.sample(i / 12, i % 2 === 1, s);
+      [...s.pose, s.yaw, s.go, s.airborne ? s.airHeight : 0, s.airborne ? 1 : 0].forEach((v, k) => (sums[k] += v * (1 + (i % 7))));
+    }
+    sums.forEach((sum, k) => expect(sum, `channel ${k}`).toBeCloseTo(motion[k], 3));
   });
 
   it('uses no em dashes', () => {
@@ -100,7 +143,7 @@ describe.each(MOVES.map((m) => [m.name, m] as const))('%s', (_name, move) => {
   it('lands or comes to rest exactly on a beat', () => {
     expect(clip.accent % 1).toBe(0);
     for (const hop of clip.hops) expect(hop.to % 1).toBe(0);
-    if (!clip.hops.length) {
+    if (!clip.hops.length && move.type !== 'step') {
       clip.sample(clip.accent, false, sample);
       expect(Math.abs(sample.yaw % 360)).toBeCloseTo(0, 3);
     }
@@ -115,6 +158,10 @@ describe.each(MOVES.map((m) => [m.name, m] as const))('%s', (_name, move) => {
     if (move.type === 'turn') {
       expect(turned).toBeGreaterThanOrEqual(360);
       expect(clip.hops).toHaveLength(0);
+    } else if (move.type === 'step') {
+      expect(clip.hops).toHaveLength(0);
+      expect(turned).toBeLessThan(90);
+      expect(slide(director, COUNT_IN, COUNT_IN + move.beats)).toBeLessThan(PLANTED);
     } else {
       expect(clip.hops.length).toBeGreaterThan(0);
     }
@@ -144,6 +191,49 @@ it('gives every move its own shape', () => {
   }
 });
 
+describe('the endings', () => {
+  const alone = (id: string) => new Director([], [{ x: 0, z: 0 }], { clip: getEndingClip(id) });
+  const held = (id: string) => points(stand(alone(id).place(0, COUNT_IN + ENDING_HIT + 1, newPlacement())));
+
+  it('has five, one of them the default', () => {
+    expect(ENDINGS).toHaveLength(5);
+    expect(new Set(ENDINGS.map((e) => e.name)).size).toBe(5);
+    expect(ENDINGS.map((e) => e.id)).toContain(DEFAULT_ENDING);
+    for (const e of ENDINGS) expect(e.name + e.description).not.toContain('\u2014');
+  });
+
+  it.each(ENDINGS.map((e) => e.id))('%s: arrives on the last chord and stays put', (id) => {
+    const director = alone(id);
+    const at = (beat: number) => points(stand(director.place(0, COUNT_IN + beat, newPlacement())));
+    const pose = held(id);
+    const off = (beat: number) => Math.max(...at(beat).map((p, i) => p.distanceTo(pose[i])));
+    expect(director.hitBeat).toBe(COUNT_IN + ENDING_HIT);
+    expect(off(ENDING_HIT - 0.4), 'still moving just before').toBeGreaterThan(0.3);
+    for (let beat = ENDING_HIT; beat <= ENDING_HIT + ENDING_HOLD + 2; beat += 0.1) expect(off(beat), `beat ${beat}`).toBeLessThan(0.02);
+  });
+
+  it.each(ENDINGS.map((e) => e.id))('%s: stays on the floor, moves smoothly and does not drag its feet', (id) => {
+    const director = alone(id);
+    for (let beat = COUNT_IN; beat < director.totalBeats; beat += 0.025) {
+      const low = lowest(stand(director.place(0, beat, newPlacement())));
+      expect(low, `beat ${beat}`).toBeGreaterThan(-0.002);
+      expect(low, `beat ${beat}`).toBeLessThan(0.002);
+    }
+    expect(biggestStep(director, 0, COUNT_IN, director.totalBeats)).toBeLessThan(SMOOTH);
+    expect(slide(director, COUNT_IN, director.totalBeats)).toBeLessThan(PLANTED);
+  });
+
+  it('gives each its own silhouette', () => {
+    for (const a of ENDINGS) {
+      for (const b of ENDINGS) {
+        if (a.id >= b.id) continue;
+        const [p, q] = [held(a.id), held(b.id)];
+        expect(p.reduce((sum, x, i) => sum + x.distanceTo(q[i]), 0) / p.length, `${a.id} against ${b.id}`).toBeGreaterThan(0.2);
+      }
+    }
+  });
+});
+
 describe('spotting', () => {
   it('faces front for as long as the neck allows', () => {
     expect(spotting(50)).toBe(-50);
@@ -164,7 +254,8 @@ describe('a full performance', () => {
       outcomes: FORMATION.map((): Outcome => (mistakes ? pick(OUTCOMES) : 'clean')),
       timing: (late = late.map((l) => rollTiming(timingLevel, l, timingRng))),
     }));
-    return new Director(steps);
+    const ending = getEndingClip(ENDINGS[seed % ENDINGS.length].id);
+    return new Director(steps, FORMATION, { clip: ending, timing: late.map((l) => rollTiming(timingLevel, l, timingRng)) });
   };
 
   it.each([
@@ -203,11 +294,11 @@ describe('a full performance', () => {
   it.each(MOVES.map((m) => m.id))('gets up from a fall in %s without snapping round', (id) => {
     for (const next of ['chaines', 'grand-jete']) {
       const director = new Director([{ clip: getClip(id), outcomes: ['fall'] }, { clip: getClip(next), outcomes: ['clean'] }], [{ x: 0, z: 0 }]);
-      expect(biggestStep(director, 0, COUNT_IN, director.bowStart), next).toBeLessThan(SMOOTH);
+      expect(biggestStep(director, 0, COUNT_IN, director.endStart), next).toBeLessThan(SMOOTH);
     }
   });
 
-  it('lets nobody drift: every landing is as late as judged, and all bow together', () => {
+  it('lets nobody drift: every landing, the ending included, is as late as judged', () => {
     for (let seed = 0; seed < 20; seed++) {
       const director = perform(seed, false, 1);
       director.segments.forEach((s, i) => {
@@ -217,7 +308,15 @@ describe('a full performance', () => {
         });
         expect(director.judgedBeat(i)).toBeGreaterThanOrEqual(s.start + s.clip.accent);
       });
-      FORMATION.forEach((_, d) => expect(director.ownBeat(d, director.bowStart + 1.5)).toBeCloseTo(director.bowStart + 1.5, 6));
+      const last = Math.max(...FORMATION.map((_, d) => {
+        // Search for the beat of the music at which this dancer hits the pose.
+        let [lo, hi] = [director.endStart, director.totalBeats];
+        for (let i = 0; i < 50; i++) director.ownBeat(d, (lo + hi) / 2) < director.hitBeat ? (lo = (lo + hi) / 2) : (hi = (lo + hi) / 2);
+        const late = lo - director.hitBeat;
+        expect(late).toBeCloseTo(director.endingTiming[d], 6);
+        return late;
+      }));
+      expect(director.endingJudged).toBeGreaterThanOrEqual(director.hitBeat + last - 1e-6);
     }
   });
 

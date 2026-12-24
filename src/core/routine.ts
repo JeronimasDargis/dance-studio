@@ -1,4 +1,6 @@
 export const MAX_ROUTINE = 8;
+/** What a new routine finishes on, and any routine saved before endings existed. */
+export const DEFAULT_ENDING = 'jazz-hands';
 
 /** Adds a move at a position (the end by default). Unchanged if the routine is full. */
 export function addMove(routine: readonly string[], moveId: string, at = routine.length): string[] {

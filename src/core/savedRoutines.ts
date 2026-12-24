@@ -13,25 +13,28 @@ export function findSaved(saved: readonly SavedRoutine[], name: string): SavedRo
   return saved.find((r) => r.name.toLowerCase() === wanted);
 }
 
-const sameMoves = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((m, i) => m === b[i]);
+/** True if a saved routine is exactly the one being worked on, ending included. */
+export function isCurrent(state: GameState, saved: SavedRoutine): boolean {
+  return saved.ending === state.ending && saved.moves.length === state.routine.length && saved.moves.every((m, i) => m === state.routine[i]);
+}
 
 /** True if the current routine would be lost by replacing it. */
 export function hasUnsavedWork(state: GameState): boolean {
   if (!state.routine.length) return false;
-  return !state.savedRoutines.some((r) => sameMoves(r.moves, state.routine));
+  return !state.savedRoutines.some((r) => isCurrent(state, r));
 }
 
 /** True if the routine being worked on differs from the saved one it came from. */
 export function isChanged(state: GameState): boolean {
   const from = state.routineName === null ? undefined : findSaved(state.savedRoutines, state.routineName);
-  return !from || !sameMoves(from.moves, state.routine);
+  return !from || !isCurrent(state, from);
 }
 
 /** Saves the current routine under a name, replacing any saved routine that already has it. */
 export function saveRoutine(state: GameState, typed: string): GameState {
   const name = cleanName(typed);
   if (!name || !state.routine.length) return state;
-  const entry: SavedRoutine = { name, moves: [...state.routine] };
+  const entry: SavedRoutine = { name, moves: [...state.routine], ending: state.ending };
   const old = findSaved(state.savedRoutines, name);
   const savedRoutines = old ? state.savedRoutines.map((r) => (r === old ? entry : r)) : [...state.savedRoutines, entry];
   return { ...state, savedRoutines, routineName: name };
@@ -39,7 +42,7 @@ export function saveRoutine(state: GameState, typed: string): GameState {
 
 export function loadRoutine(state: GameState, name: string): GameState {
   const found = findSaved(state.savedRoutines, name);
-  return found ? { ...state, routine: [...found.moves], routineName: found.name } : state;
+  return found ? { ...state, routine: [...found.moves], ending: found.ending, routineName: found.name } : state;
 }
 
 /** Renames a saved routine. Unchanged if the new name is empty or belongs to another one. */

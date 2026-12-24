@@ -5,6 +5,7 @@ import { mixSeed } from './core/rng';
 import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
 import { judgePerformance } from './core/scoring';
 import { COMPETITIONS } from './data/competitions';
+import { ENDING_IDS } from './data/endings';
 import { getMove, MOVE_IDS } from './data/moves';
 import { player } from './music/player';
 import { Stage } from './stage/stage';
@@ -31,7 +32,7 @@ try {
 
 function load(): GameState | null {
   try {
-    return parseSave(localStorage.getItem(SAVE_KEY), MOVE_IDS);
+    return parseSave(localStorage.getItem(SAVE_KEY), MOVE_IDS, ENDING_IDS);
   } catch {
     return null;
   }
@@ -92,7 +93,7 @@ const app: App = {
     app.update({ ...state, rehearsalsDanced: n });
     // Separate dice from competitions, so a rehearsal never gives the real result away.
     const result = judgePerformance(state.routine.map(getMove), state.students, mixSeed(state.seed, 1, n));
-    perform({ title: 'Rehearsal', backdrop: null, result, onEnd: () => open(resultsScreen(app, result, null)) });
+    perform({ title: 'Rehearsal', backdrop: null, result, ending: state.ending, onEnd: () => open(resultsScreen(app, result, null)) });
   },
   compete(index) {
     const venue = COMPETITIONS[index];
@@ -102,6 +103,7 @@ const app: App = {
       title: venue.name,
       backdrop: venue.backdrop,
       result,
+      ending: state.ending,
       onEnd: () => {
         const before = state;
         const { state: after, reward } = settleCompetition(before, venue, result);

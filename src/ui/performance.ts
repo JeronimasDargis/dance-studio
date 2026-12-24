@@ -1,6 +1,7 @@
 import type { PerformanceResult } from '../core/scoring';
 import { timingGrade } from '../core/timing';
 import { STUDENTS } from '../data/students';
+import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
 import { COUNT_IN, Director, FORMATION, newPlacement } from '../dance/director';
 import { arrange, FORM } from '../music/arrangement';
@@ -16,6 +17,8 @@ export interface Show {
   /** The theatre's lighting, or null for a rehearsal in the studio. */
   backdrop: Backdrop | null;
   result: PerformanceResult;
+  /** The pose the routine finishes on. */
+  ending: string;
   onEnd(): void;
 }
 
@@ -24,7 +27,12 @@ const TAG_BEATS = 1.9;
 
 export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
-  const director = new Director(result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })));
+  const ending = getEnding(show.ending);
+  const director = new Director(
+    result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
+    FORMATION,
+    { clip: getEndingClip(ending.id), timing: result.endingTiming },
+  );
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const tags = STUDENTS.map(() => h('span', { class: 'mistake-tag', hidden: true }));
@@ -36,7 +44,7 @@ export function performanceScreen(app: App, show: Show): Screen {
   const meter = h('div', { class: 'meter', 'aria-hidden': 'true' }, h('span', { class: 'meter-ends' }, h('span', {}, 'Early'), h('span', {}, 'Late')), h('div', { class: 'meter-line' }, dots), inTime);
   const current = h('p', { class: 'now-move', 'aria-live': 'polite' }, 'Get ready');
   const count = h('div', { class: 'count', 'aria-hidden': 'true' }, [1, 2, 3, 4].map((n) => h('i', {}, n)));
-  const steps = h('ol', { class: 'set-list', 'aria-label': 'Routine' }, result.moves.map((m) => h('li', { class: m.type }, getMove(m.moveId).name)));
+  const steps = h('ol', { class: 'set-list', 'aria-label': 'Routine' }, [...result.moves.map((m) => h('li', { class: m.type }, getMove(m.moveId).name)), h('li', { class: 'ending' }, ending.name)]);
 
   let tune: Tune | undefined;
   let pausedByPlayer = false;
@@ -97,11 +105,19 @@ export function performanceScreen(app: App, show: Show): Screen {
       const placement = newPlacement();
       // Start in either half of the tune, so it is not the same eight bars every time.
       const startBar = result.score % 2 ? FORM.length / 2 : 0;
-      tune = player.play(arrange(COUNT_IN, director.bowStart, startBar));
+      tune = player.play(arrange(COUNT_IN, director.endStart, startBar));
       document.addEventListener('visibilitychange', onVisibility);
       let lastBeat = -1;
       let lastMove = -2;
       let scored = 0;
+      let endingShown = false;
+      const showTiming = (timing: readonly number[]) => {
+        dots.forEach((dot, i) => {
+          dot.hidden = false;
+          dot.style.left = `${50 + timing[i] * 100}%`;
+        });
+        inTime.textContent = `${timing.filter((t) => timingGrade(t) === 'on').length} of ${timing.length} on the beat`;
+      };
       let total = 0;
       let camera = 0;
 
@@ -117,27 +133,28 @@ export function performanceScreen(app: App, show: Show): Screen {
         const move = director.moveAt(now);
         if (move !== lastMove) {
           lastMove = move;
-          const bowing = now >= director.bowStart;
-          current.textContent = move >= 0 ? getMove(result.moves[move].moveId).name : bowing ? 'Take a bow' : 'Get ready';
+          const finishing = now >= director.endStart;
+          current.textContent = move >= 0 ? getMove(result.moves[move].moveId).name : finishing ? ending.name : 'Get ready';
           [...steps.children].forEach((li, i) => {
-            li.classList.toggle('current', i === move);
-            li.classList.toggle('done', bowing || (move >= 0 && i < move));
+            const at = finishing ? result.moves.length : move;
+            li.classList.toggle('current', i === at);
+            li.classList.toggle('done', i < at);
           });
-          steps.children[Math.max(0, move)]?.scrollIntoView({ block: 'nearest', inline: 'center' });
+          steps.children[finishing ? result.moves.length : Math.max(0, move)]?.scrollIntoView({ block: 'nearest', inline: 'center' });
         }
 
         while (scored < result.moves.length && now >= director.judgedBeat(scored)) {
           const { total: points, timing } = result.moves[scored];
-          dots.forEach((dot, i) => {
-            dot.hidden = false;
-            dot.style.left = `${50 + timing[i] * 100}%`;
-          });
-          inTime.textContent = `${timing.filter((t) => timingGrade(t) === 'on').length} of ${timing.length} on the beat`;
+          showTiming(timing);
           total += points;
           score.textContent = total.toLocaleString('en-GB');
           gain.textContent = `+${points}`;
           if (!calm) gain.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none', offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1300, fill: 'forwards' });
           scored++;
+        }
+        if (!endingShown && now >= director.endingJudged) {
+          endingShown = true;
+          showTiming(result.endingTiming);
         }
 
         FORMATION.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));

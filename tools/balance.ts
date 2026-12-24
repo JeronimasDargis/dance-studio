@@ -1,24 +1,29 @@
 /**
  * Plays thousands of simulated performances to check the difficulty curve. Run with `npm run balance`, or one part
- * of it with `npm run balance -- routines`, `game` or `stuck`.
+ * of it with `npm run balance -- routines`, `game`, `stuck` or `steps`.
  */
 import { entryProblem, isUnlocked, medalFor, settleCompetition, skillLevel, train, trainingCost, xpForLevel, type GameState } from '../src/core/progression';
 import { createRng, mixSeed } from '../src/core/rng';
 import { MAX_ROUTINE } from '../src/core/routine';
 import { newGame } from '../src/core/save';
 import { judgePerformance, likelyScore } from '../src/core/scoring';
-import { MOVE_TYPES, OUTCOMES, SKILLS, type Outcome, type Skill, type Student } from '../src/core/types';
+import { OUTCOMES, SKILLS, TRICK_TYPES, type Outcome, type Skill, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { MOVES, type MoveDefinition } from '../src/data/moves';
 
-/** The highest-scoring routine on paper, with at least one of each type and no repeats. */
-function bestRoutine(students: readonly Student[]): MoveDefinition[] {
+/**
+ * The highest-scoring routine on paper, with at least one of each trick and no repeats.
+ * Steps are used when they earn their place, or exactly `steps` of them if given.
+ */
+function bestRoutine(students: readonly Student[], steps?: number): MoveDefinition[] {
   const worth = new Map(MOVES.map((m) => [m, likelyScore([m], students)]));
   const ranked = [...MOVES].sort((a, b) => worth.get(b)! - worth.get(a)!);
-  const must = MOVE_TYPES.map((t) => ranked.find((m) => m.type === t)!);
-  return [...must, ...ranked.filter((m) => !must.includes(m))].slice(0, MAX_ROUTINE);
+  const must = TRICK_TYPES.map((t) => ranked.find((m) => m.type === t)!);
+  if (steps !== undefined) must.push(...ranked.filter((m) => m.type === 'step').slice(0, steps));
+  const rest = ranked.filter((m) => !must.includes(m) && (steps === undefined || m.type !== 'step'));
+  return [...must, ...rest].slice(0, MAX_ROUTINE);
 }
-const ofDifficulty = (...ds: number[]) => ds.map((d, i) => MOVES.find((m) => m.difficulty === d && m.type === MOVE_TYPES[i % 3])!);
+const ofDifficulty = (...ds: number[]) => ds.map((d, i) => MOVES.find((m) => m.difficulty === d && m.type === TRICK_TYPES[i % 3])!);
 
 function summarise(label: string, students: readonly Student[], routine: readonly MoveDefinition[], runs = 1500) {
   const counts: Record<Outcome, number> = { clean: 0, wobble: 0, stumble: 0, fall: 0 };
@@ -62,14 +67,15 @@ function routines() {
 }
 
 /** Someone who picks sensible routines and spends all their money on the weakest skills. */
-function playThrough(seed: number, trains: boolean) {
+function playThrough(seed: number, trains: boolean, steps?: number) {
   let state: GameState = { ...newGame(seed), routine: [] };
   const firstGold: number[] = [];
   const firstMedal: number[] = [];
   const entries = COMPETITIONS.map(() => 0);
+  let danced = 0;
   let earlyMoney = 0;
   for (let n = 1; n <= 150; n++) {
-    const routine = bestRoutine(state.students);
+    const routine = bestRoutine(state.students, steps);
     if (entryProblem(routine.map((m) => m.type))) throw new Error('bad routine');
     const likely = likelyScore(routine, state.students);
     let pick = 0;
@@ -77,6 +83,7 @@ function playThrough(seed: number, trains: boolean) {
       if (isUnlocked(state, COMPETITIONS, i) && state.money >= c.entryFee && likely >= c.targets.bronze) pick = i;
     });
     entries[pick]++;
+    danced += routine.filter((m) => m.type === 'step').length;
     const result = judgePerformance(routine, state.students, mixSeed(seed, n));
     const settled = settleCompetition(state, COMPETITIONS[pick], result);
     if (n <= 3) earlyMoney += settled.reward.prize;
@@ -84,7 +91,7 @@ function playThrough(seed: number, trains: boolean) {
     if (medal) firstMedal[pick] ??= n;
     if (medal === 'gold') firstGold[pick] ??= n;
     state = settled.state;
-    if (medal === 'gold' && pick === COMPETITIONS.length - 1) return { n, firstMedal, firstGold, entries, earlyMoney };
+    if (medal === 'gold' && pick === COMPETITIONS.length - 1) return { n, firstMedal, firstGold, entries, earlyMoney, steps: danced / n };
     while (trains) {
       const reserve = COMPETITIONS[pick].entryFee;
       let best: { id: string; type: Skill; cost: number } | undefined;
@@ -98,7 +105,7 @@ function playThrough(seed: number, trains: boolean) {
       state = train(state, best.id, best.type);
     }
   }
-  return { n: Infinity, firstMedal, firstGold, entries, earlyMoney };
+  return { n: Infinity, firstMedal, firstGold, entries, earlyMoney, steps: danced / 150 };
 }
 const median = (xs: number[]) => {
   const s = [...xs].map((x) => x ?? Infinity).sort((a, b) => a - b);
@@ -126,7 +133,7 @@ function stuck() {
   const random = (rng: () => number) => {
     // Four to eight moves picked blindly, with one of each type so the judges accept it.
     const pick = (from: readonly MoveDefinition[]) => from[Math.floor(rng() * from.length)];
-    const routine = MOVE_TYPES.map((t) => pick(MOVES.filter((m) => m.type === t)));
+    const routine = TRICK_TYPES.map((t) => pick(MOVES.filter((m) => m.type === t)));
     while (routine.length < MAX_ROUTINE) routine.push(pick(MOVES));
     return routine;
   };
@@ -162,8 +169,24 @@ function stuck() {
   }
 }
 
+/** Is a step worth one of the eight places in a routine? */
+function steps() {
+  console.log('\nBest routine with a set number of steps (average score, and share of what tricks alone would score)');
+  for (const [name, students] of [['starting team', start], ...[4, 6, 8, 10, 14, 20].map((l) => [`level ${l} team`, team(l)] as const)] as const) {
+    const score = (n?: number) => likelyScore(bestRoutine(students, n), students);
+    const free = bestRoutine(students).filter((m) => m.type === 'step').length;
+    console.log(`  ${name.padEnd(15)} ${[0, 1, 2, 3].map((n) => `${n} steps ${String(score(n)).padStart(4)} (${Math.round((score(n) / score(0)) * 100)}%)`).join('   ')}   best choice uses ${free}`);
+  }
+  console.log('\nCompetitions to win the final, always dancing a set number of steps (300 players who train)');
+  for (const n of [0, 1, 2, 3, undefined]) {
+    const rng = createRng(9);
+    const runs = Array.from({ length: 300 }, () => playThrough(Math.floor(rng() * 1e9), true, n));
+    console.log(`  ${n === undefined ? 'whatever scores best' : `${n} steps`}: ${median(runs.map((r) => r.n))}, dancing ${(runs.reduce((sum, r) => sum + r.steps, 0) / runs.length).toFixed(1)} steps on average`);
+  }
+}
+
 /** The project has no Node types, and this is all it needs from them. */
 declare const process: { argv: string[] };
-const parts = { routines, game, stuck };
+const parts = { routines, game, stuck, steps };
 const wanted = process.argv.slice(2).filter((a) => a in parts) as (keyof typeof parts)[];
 for (const part of wanted.length ? wanted : (Object.keys(parts) as (keyof typeof parts)[])) parts[part]();

@@ -2,9 +2,7 @@ import { Vector3 } from 'three';
 import type { Outcome } from '../core/types';
 import { makeClip, newSample, type Clip, type Sample } from './clip';
 import { applyStumble, applyWobble, FALLEN_BACK, FALLEN_FORWARD, WOBBLE_LEAD } from './mistakes';
-import { plant } from './plant';
 import { AT, blend, smooth, type FlatPose } from './pose';
-import { ARMS, both } from './poses';
 import { Skeleton } from './skeleton';
 
 export const COUNT_IN = 4;
@@ -17,25 +15,22 @@ export const FORMATION: readonly { x: number; z: number }[] = [
   { x: 2.4, z: -1.15 },
 ];
 
-/** Beats from the start of the bow until everyone is back together. */
-const REGROUP = 1.4;
-
-const BOW = makeClip(5, {
-  crux: 5,
-  keys: [
-    { at: 0.8, ...both(ARMS.second) },
-    { at: 1.6, legL: plant(0.74, 0.16, -0.04, 35), legR: plant(0.74, -0.2, -0.1, 40, 0.8), ...both([30, 62, 0, 14]), spine: [30, 0, 0], head: [24, 0, 0] },
-    { at: 2.4, legL: plant(0.74, 0.16, -0.04, 35), legR: plant(0.74, -0.2, -0.1, 40, 0.8), ...both([30, 62, 0, 14]), spine: [30, 0, 0], head: [24, 0, 0] },
-    { at: 3.4, ...both([165, 34, 0, 6]), head: [-8, 0, 0] },
-    { at: 4.2, ...both([165, 34, 0, 6]), head: [-8, 0, 0] },
-  ],
-});
+/** Beats from the end of the last move by which everyone has settled into their timing for the ending. */
+const GATHER = 2;
+/** Standing in the neutral pose, facing front. */
+const STAND = makeClip(1, { keys: [] });
 
 export interface RoutineStep {
   clip: Clip;
   /** One per dancer. Left out when nobody makes mistakes, as in the move preview. */
   outcomes?: readonly Outcome[];
   /** Beats behind the music (positive) or ahead of it, one per dancer. */
+  timing?: readonly number[];
+}
+
+/** The pose that finishes a routine. Its clip ends held, not back in neutral. */
+export interface RoutineEnding {
+  clip: Clip;
   timing?: readonly number[];
 }
 
@@ -71,7 +66,10 @@ interface Fall {
  */
 export class Director {
   readonly segments: readonly Segment[];
-  readonly bowStart: number;
+  /** Beat at which the last move is over and the ending begins. */
+  readonly endStart: number;
+  /** Beat at which the ending is hit, for a dancer who is on time. */
+  readonly hitBeat: number;
   readonly totalBeats: number;
   private readonly skeleton = new Skeleton();
   private readonly offset = new Vector3();
@@ -81,6 +79,7 @@ export class Director {
   constructor(
     steps: readonly RoutineStep[],
     private readonly formation: readonly { x: number; z: number }[] = FORMATION,
+    private readonly ending?: RoutineEnding,
   ) {
     let start = COUNT_IN;
     let centre = 0;
@@ -92,8 +91,9 @@ export class Director {
       centre += mirrored ? -step.clip.travel : step.clip.travel;
       return segment;
     });
-    this.bowStart = start;
-    this.totalBeats = start + BOW.beats;
+    this.endStart = start;
+    this.hitBeat = start + (ending?.clip.accent ?? 0);
+    this.totalBeats = start + (ending?.clip.beats ?? 0);
     this.endCentre = centre;
     this.lateness = formation.map((_, dancer) => [
       { beat: COUNT_IN - 1, late: 0 },
@@ -104,12 +104,19 @@ export class Director {
           { beat: at + Math.max(clip.accent, clip.crux) + late, late },
         ];
       }),
-      { beat: this.bowStart + REGROUP, late: 0 },
+      ...this.finalLateness(ending?.timing?.[dancer] ?? 0),
     ]);
   }
   private readonly endCentre: number;
   /** For each dancer, how late they are at key moments. In between, it glides from one to the next. */
   private readonly lateness: readonly (readonly { beat: number; late: number }[])[];
+
+  private finalLateness(late: number): { beat: number; late: number }[] {
+    return [
+      { beat: this.endStart + GATHER + late, late },
+      { beat: this.hitBeat + Math.max(late, 0) + 1, late },
+    ];
+  }
 
   /**
    * The beat this dancer has got to. Everything they do, mistakes included, runs on this, so a late
@@ -126,9 +133,9 @@ export class Director {
     return beat - (a.late + (b.late - a.late) * smooth((beat - a.beat) / (b.beat - a.beat)));
   }
 
-  /** Index of the move being danced, or -1 during the count-in and bow. */
+  /** Index of the move being danced, or -1 during the count-in and ending. */
   moveAt(beat: number): number {
-    return beat >= this.bowStart ? -1 : this.segments.findLastIndex((s) => beat >= s.start);
+    return beat >= this.endStart ? -1 : this.segments.findLastIndex((s) => beat >= s.start);
   }
 
   /** Beat at which mistakes in a move show, for a dancer who is on time. */
@@ -140,6 +147,16 @@ export class Director {
   judgedBeat(index: number): number {
     const { start, clip, timing = [] } = this.segments[index];
     return start + Math.max(clip.accent, clip.crux) + Math.max(0, ...timing);
+  }
+
+  /** Beat by which every dancer has hit the ending. */
+  get endingJudged(): number {
+    return this.hitBeat + Math.max(0, ...this.endingTiming);
+  }
+
+  /** How late each dancer hits the ending. */
+  get endingTiming(): readonly number[] {
+    return this.ending?.timing ?? this.formation.map(() => 0);
   }
 
   /** Centre of the group, for the camera. */
@@ -192,7 +209,7 @@ export class Director {
     const r = (yaw * Math.PI) / 180;
     const dz = offset.z + forward;
     out.x = spot.x + x + offset.x * Math.cos(r) + dz * Math.sin(r);
-    out.z = spot.z - offset.x * Math.sin(r) + dz * Math.cos(r);
+    out.z = spot.z + base.z - offset.x * Math.sin(r) + dz * Math.cos(r);
     out.y = height + (offset.y - height) * down;
     out.yaw = yaw;
     return out;
@@ -206,14 +223,16 @@ export class Director {
   }
 
   /** The routine as danced perfectly. Fills `sample` and returns position and facing. */
-  private base(beat: number, sample: Sample): { x: number; yaw: number } {
+  private base(beat: number, sample: Sample): { x: number; z: number; yaw: number } {
     const segment = this.segments.findLast((s) => beat >= s.start);
-    if (beat >= this.bowStart || !segment) {
-      BOW.sample(beat >= this.bowStart ? beat - this.bowStart : 0, false, sample);
-      return { x: beat >= this.bowStart ? this.endCentre : 0, yaw: sample.yaw };
+    if (beat >= this.endStart || !segment) {
+      const over = beat >= this.endStart;
+      const clip = (over && this.ending?.clip) || STAND;
+      clip.sample(over && this.ending ? beat - this.endStart : 0, false, sample);
+      return { x: (over ? this.endCentre : 0) + sample.go, z: sample.forward, yaw: sample.yaw };
     }
     segment.clip.sample(beat - segment.start, segment.mirrored, sample);
-    return { x: segment.from + sample.go, yaw: sample.yaw };
+    return { x: segment.from + sample.go, z: sample.forward, yaw: sample.yaw };
   }
 }
 
@@ -222,7 +241,7 @@ const nearZero = (angle: number) => angle - 360 * Math.round(angle / 360);
 
 /** Standing about in the studio: breathing, small shifts of weight, looking around. */
 export function idle(pose: FlatPose, seconds: number, dancer: number): void {
-  BOW.sample(0, false, { pose, yaw: 0, go: 0, airHeight: 0, airborne: false });
+  STAND.sample(0, false, { ...newSample(), pose });
   const t = seconds + dancer * 1.7;
   pose[AT.spine] += 1.5 * Math.sin(t * 1.6);
   pose[AT.spine + 1] += 2.5 * Math.sin(t * 0.55);

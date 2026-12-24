@@ -1,5 +1,5 @@
 import { createRng, mixSeed, type Rng } from './rng';
-import { OUTCOMES, type MoveRules, type MoveType, type Outcome, type Student } from './types';
+import { OUTCOMES, skillFor, type MoveRules, type MoveType, type Outcome, type Student } from './types';
 import { skillLevel } from './progression';
 import { expectedTimingShare, rollTiming, timingShare } from './timing';
 
@@ -59,6 +59,8 @@ export interface MoveResult {
 
 export interface PerformanceResult {
   moves: MoveResult[];
+  /** How early or late each dancer hits the ending. It carries no points. */
+  endingTiming: number[];
   score: number;
   /** Points lost to poor timing, on top of any lost to mistakes. */
   timingCost: number;
@@ -78,7 +80,7 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
     const repeats = danced.get(move.id) ?? 0;
     danced.set(move.id, repeats + 1);
     const available = Math.round(movePoints(move.difficulty) * repeatShare(repeats));
-    const outcomes = students.map((s) => rollOutcome(skillLevel(s.xp[move.type]), move.difficulty, rng));
+    const outcomes = students.map((s) => rollOutcome(skillLevel(s.xp[skillFor(move.type)]), move.difficulty, rng));
     const timing = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
     previous = timing;
     const points = outcomes.map((o, i) => {
@@ -98,8 +100,10 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
       total: points.reduce((a, b) => a + b, 0),
     };
   });
+  const endingTiming = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
   return {
     moves,
+    endingTiming,
     score: moves.reduce((sum, m) => sum + m.total, 0),
     timingCost,
     perfectScore: moves.reduce((sum, m) => sum + m.available * students.length, 0),
@@ -114,7 +118,7 @@ export function likelyScore(routine: readonly MoveRules[], students: readonly St
     const repeats = danced.get(move.id) ?? 0;
     danced.set(move.id, repeats + 1);
     for (const student of students) {
-      const chances = outcomeChances(skillLevel(student.xp[move.type]), move.difficulty);
+      const chances = outcomeChances(skillLevel(student.xp[skillFor(move.type)]), move.difficulty);
       const share = OUTCOMES.reduce((sum, o) => sum + chances[o] * OUTCOME_SHARE[o], 0);
       total += movePoints(move.difficulty) * repeatShare(repeats) * share * expectedTimingShare(skillLevel(student.xp.timing));
     }

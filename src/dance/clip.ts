@@ -4,7 +4,7 @@ import { floorHeight } from './skeleton';
 
 /**
  * One moment in a move. Anything left out of the pose is taken from the neutral pose;
- * `turn` and `go` carry on from the keyframe before.
+ * `turn`, `go` and `forward` carry on from the keyframe before.
  */
 export interface Key extends Partial<Pose> {
   /** Beat within the move. */
@@ -13,6 +13,8 @@ export interface Key extends Partial<Pose> {
   turn?: number;
   /** Distance travelled so far in metres, along the direction of travel. */
   go?: number;
+  /** Distance stepped towards the audience so far in metres, whichever way the dancer faces. */
+  forward?: number;
 }
 
 /** The body leaves the floor between two beats and rises by `height` metres. */
@@ -23,7 +25,7 @@ export interface Hop {
 }
 
 export interface MoveAnimation {
-  /** The first and last keys (neutral pose) are added for you. */
+  /** The first and last keys (neutral pose) are added for you. With `hold`, only the first. */
   keys: readonly Key[];
   hops?: readonly Hop[];
   /**
@@ -35,6 +37,10 @@ export interface MoveAnimation {
   spot?: boolean;
   /** Beat at which mistakes show and points are given. By default, the last landing. */
   crux?: number;
+  /** The beat the move is danced for. By default, the last landing or the end of the turn. */
+  accent?: number;
+  /** Stay in the last pose instead of returning to neutral. For endings. */
+  hold?: boolean;
 }
 
 export interface Clip {
@@ -59,16 +65,19 @@ export interface Sample {
   yaw: number;
   /** Distance travelled across the stage so far. */
   go: number;
+  /** Distance stepped towards the audience. */
+  forward: number;
   /** Height of the body when airborne, and how much to use it instead of standing on the floor. */
   airHeight: number;
   airborne: boolean;
 }
 
-export const newSample = (): Sample => ({ pose: new Float64Array(POSE_SIZE), yaw: 0, go: 0, airHeight: 0, airborne: false });
+export const newSample = (): Sample => ({ pose: new Float64Array(POSE_SIZE), yaw: 0, go: 0, forward: 0, airHeight: 0, airborne: false });
 
-const CHANNELS = POSE_SIZE + 2;
+const CHANNELS = POSE_SIZE + 3;
 const TURN = POSE_SIZE;
 const GO = POSE_SIZE + 1;
+const FORWARD = POSE_SIZE + 2;
 /** Beats taken to turn from facing front to the move's facing, and back. */
 const FACE_IN = 0.9;
 const FACE_OUT = 1;
@@ -79,20 +88,23 @@ export function makeClip(beats: number, animation: MoveAnimation): Clip {
   const values: Float64Array[] = [];
   let turn = 0;
   let go = 0;
+  let forward = 0;
   const push = (key: Key) => {
     turn = key.turn ?? turn;
     go = key.go ?? go;
-    const { at, turn: _t, go: _g, ...pose } = key;
+    forward = key.forward ?? forward;
+    const { at, turn: _t, go: _g, forward: _f, ...pose } = key;
     const row = new Float64Array(CHANNELS);
     row.set(flatten({ ...NEUTRAL, ...pose }));
     row[TURN] = turn;
     row[GO] = go;
+    row[FORWARD] = forward;
     times.push(at);
     values.push(row);
   };
   push({ at: 0 });
   animation.keys.forEach(push);
-  push({ at: beats });
+  push(animation.hold ? { ...animation.keys.at(-1)!, at: beats } : { at: beats });
   const slopes = monotoneSlopes(times, values);
   const hops = animation.hops ?? [];
   const facing = animation.facing ?? 0;
@@ -122,7 +134,7 @@ export function makeClip(beats: number, animation: MoveAnimation): Clip {
   return {
     beats,
     crux: animation.crux ?? hops.at(-1)?.to ?? beats * 0.6,
-    accent: hops.at(-1)?.to ?? animation.keys.find((k) => k.turn === turn)?.at ?? beats * 0.75,
+    accent: animation.accent ?? hops.at(-1)?.to ?? animation.keys.find((k) => k.turn === turn)?.at ?? beats * 0.75,
     onset: Math.min(1, hops[0]?.from ?? 1),
     travel: go,
     rotation: turn,
@@ -136,6 +148,7 @@ export function makeClip(beats: number, animation: MoveAnimation): Clip {
       if (mirrored) mirror(out.pose);
       out.yaw = mirrored ? -yaw : yaw;
       out.go = mirrored ? -row[GO] : row[GO];
+      out.forward = row[FORWARD];
       const arc = arcs.find((a) => beat > a.from && beat < a.to);
       out.airborne = arc !== undefined;
       if (arc) {

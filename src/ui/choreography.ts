@@ -2,7 +2,8 @@ import { skillLevel } from '../core/progression';
 import { addMove, MAX_ROUTINE, removeMove, reorderMove } from '../core/routine';
 import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
 import { likelyScore, movePoints, outcomeChances } from '../core/scoring';
-import { MOVE_TYPES } from '../core/types';
+import { MOVE_TYPES, skillFor } from '../core/types';
+import { ENDINGS, getEnding, getEndingClip, type EndingDefinition } from '../data/endings';
 import { getClip, getMove, MOVES, type MoveDefinition } from '../data/moves';
 import { STUDENTS } from '../data/students';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
@@ -16,7 +17,7 @@ import { savedRoutinesDialog } from './savedRoutines';
 type Drag = { kind: 'move'; id: string } | { kind: 'slot'; index: number };
 
 export function choreographyScreen(app: App): Screen {
-  let shown = getMove(app.state.routine.at(-1) ?? 'pirouette');
+  let shown: MoveDefinition | EndingDefinition = getMove(app.state.routine.at(-1) ?? 'pirouette');
   let drag: Drag | null = null;
 
   const view = h('div', { class: 'preview-view' });
@@ -26,11 +27,24 @@ export function choreographyScreen(app: App): Screen {
 
   let director = new Director([]);
   let beat = 0;
-  const preview = (move: MoveDefinition) => {
-    if (move === shown && director.segments.length) return;
-    shown = move;
-    director = new Director([{ clip: getClip(move.id) }], [{ x: 0, z: 0 }]);
+  const spot = [{ x: 0, z: 0 }];
+  const play = (what: MoveDefinition | EndingDefinition, next: Director) => {
+    if (what === shown && director.totalBeats > COUNT_IN) return false;
+    shown = what;
+    director = next;
     beat = COUNT_IN - 0.3;
+    return true;
+  };
+  const previewEnding = (ending: EndingDefinition) => {
+    if (!play(ending, new Director([], spot, { clip: getEndingClip(ending.id) }))) return;
+    refill(about, [
+      h('h2', {}, ending.name, h('span', { class: 'chip ending' }, 'Ending')),
+      h('p', {}, ending.description),
+      h('p', { class: 'preview-facts' }, 'Hit on the last chord and held. It does not use up a move or score points.'),
+    ]);
+  };
+  const preview = (move: MoveDefinition) => {
+    if (!play(move, new Director([{ clip: getClip(move.id) }], spot))) return;
     refill(about, [
       h('h2', {}, move.name, h('span', { class: `chip ${move.type}` }, TYPE_NAMES[move.type].slice(0, -1))),
       h('p', {}, move.description),
@@ -40,7 +54,7 @@ export function choreographyScreen(app: App): Screen {
         { class: 'chances', 'aria-label': 'Chance of a clean go' },
         h('div', { class: 'chances-head' }, h('dt', {}, 'Chance of a clean go')),
         STUDENTS.map((s, i) => {
-          const clean = outcomeChances(skillLevel(app.state.students[i].xp[move.type]), move.difficulty).clean;
+          const clean = outcomeChances(skillLevel(app.state.students[i].xp[skillFor(move.type)]), move.difficulty).clean;
           return h('div', {}, h('dt', {}, s.name), h('dd', {}, `${Math.round(clean * 100)}%`));
         }),
       ),
@@ -98,6 +112,34 @@ export function choreographyScreen(app: App): Screen {
   };
   const endDrag = () => (drag = null);
 
+  const choose = (ending: EndingDefinition) => {
+    previewEnding(ending);
+    if (app.state.ending !== ending.id) {
+      app.update({ ...app.state, ending: ending.id });
+      announce(`${ending.name} is now the ending.`);
+    }
+    drawEndings();
+    drawRoutine();
+  };
+  const endings = h('div', { class: 'ending-choices' });
+  const drawEndings = () =>
+    refill(
+      endings,
+      ENDINGS.map((e) =>
+        h(
+          'button',
+          {
+            class: 'ending-choice',
+            'data-key': `ending-${e.id}`,
+            'data-ending': e.id,
+            'aria-pressed': String(app.state.ending === e.id),
+            on: { click: () => choose(e), mouseenter: () => previewEnding(e), focus: () => previewEnding(e) },
+          },
+          e.name,
+        ),
+      ),
+    );
+
   const library = h(
     'div',
     { class: 'library' },
@@ -109,6 +151,12 @@ export function choreographyScreen(app: App): Screen {
         h('p', {}, TYPE_NOTES[type]),
         h('ul', {}, MOVES.filter((m) => m.type === type).map(moveRow)),
       ),
+    ),
+    h(
+      'section',
+      { class: 'endings ending', 'aria-labelledby': 'group-ending' },
+      h('div', {}, h('h2', { id: 'group-ending' }, 'Ending'), h('p', {}, 'The pose everyone hits on the last chord')),
+      endings,
     ),
   );
 
@@ -143,6 +191,7 @@ export function choreographyScreen(app: App): Screen {
   const saved = savedRoutinesDialog(app, () => {
     drawRoutine('saved');
     drawFull();
+    drawEndings();
   });
   const save = () => {
     const { routineName } = app.state;
@@ -162,13 +211,39 @@ export function choreographyScreen(app: App): Screen {
     drawFull();
   };
 
+  /** Always last, after the eight move slots. */
+  const endingSlot = () => {
+    const ending = getEnding(app.state.ending);
+    return h(
+      'li',
+      { class: 'slot ending' },
+      h('span', { class: 'slot-number' }, 'Ending'),
+      h(
+        'button',
+        {
+          class: 'slot-name',
+          'data-key': 'slot-ending',
+          'aria-label': `Ending: ${ending.name}. Press to change it.`,
+          on: {
+            focus: () => previewEnding(ending),
+            click: () => {
+              endings.scrollIntoView({ block: 'center' });
+              endings.querySelector<HTMLElement>(`[data-ending="${ending.id}"]`)?.focus();
+            },
+          },
+        },
+        ending.name,
+      ),
+    );
+  };
+
   const drawRoutine = (focusKey?: string) => {
     if (focusKey !== 'keep') clearing = false;
     const { routine, students, routineName, savedRoutines } = app.state;
     const unsaved = routine.length > 0 && isChanged(app.state);
     refill(
       slots,
-      Array.from({ length: MAX_ROUTINE }, (_, i) => {
+      [...Array.from({ length: MAX_ROUTINE }, (_, i) => {
         const id = routine[i];
         if (!id) return h('li', { class: 'slot empty', on: target(i) }, h('span', { class: 'slot-number' }, i + 1), i === routine.length ? h('span', { class: 'slot-hint' }, 'Add a move') : null);
         const move = getMove(id);
@@ -204,7 +279,7 @@ export function choreographyScreen(app: App): Screen {
             h('button', { 'data-key': `remove-${i}`, 'aria-label': `Remove ${move.name}`, title: 'Remove', on: { click: () => remove(i) } }, '✕'),
           ),
         );
-      }),
+      }), endingSlot()],
       focusKey,
     );
     const moves = routine.map(getMove);
@@ -243,7 +318,8 @@ export function choreographyScreen(app: App): Screen {
 
   drawRoutine();
   drawFull();
-  preview(shown);
+  drawEndings();
+  preview(getMove(app.state.routine.at(-1) ?? 'pirouette'));
 
   return {
     element: h(
@@ -260,8 +336,8 @@ export function choreographyScreen(app: App): Screen {
       const placement = newPlacement();
       app.animate((seconds) => {
         beat += seconds * BEATS_PER_SECOND;
-        if (beat > director.bowStart + 0.5) beat = COUNT_IN - 0.4;
-        const at = Math.min(beat, director.bowStart - 0.001);
+        if (beat > director.totalBeats + 0.5) beat = COUNT_IN - 0.4;
+        const at = Math.min(beat, director.totalBeats - 0.001);
         app.stage.place(0, director.place(0, at, placement));
         app.stage.render({ x: director.centreAt(at), y: 1.12, width: 2.5, height: 2.75, from: 1.45 });
       });

@@ -105,12 +105,15 @@ function playBar(bar: number, at: number): Note[] {
   return notes;
 }
 
+/** Beats from the end of the last move to the final chord: one bar to build up to it. */
+export const RESOLVE = BEATS_PER_BAR;
+
 /**
- * The whole tune for one performance: four clicks, the form round and round, then an ending
- * under the bow.
+ * The whole tune for one performance: four clicks, the form round and round, then a bar that
+ * builds up to a last chord, struck as the dancers hit their ending and left to ring.
  *
  * @param countIn beats before the first move
- * @param end beat at which the bow starts
+ * @param end beat at which the last move is over
  * @param startBar where in the form to begin, for variety
  */
 export function arrange(countIn: number, end: number, startBar = 0): Note[] {
@@ -119,14 +122,25 @@ export function arrange(countIn: number, end: number, startBar = 0): Note[] {
   let bar = startBar;
   for (let at = countIn; at < end; at += BEATS_PER_BAR) notes.push(...playBar(bar++ % FORM.length, at));
 
-  // Two beats of C, a breath, then home to F as the arms go up.
+  const add = (beat: number, instrument: Instrument, volume: number, rest: Partial<Note> = {}) => notes.push({ beat: end + beat, instrument, volume, ...rest });
+  // The build: C7 walking down to F, the vibes climbing over it, a snare pick-up into the chord.
   const { C13, Fmaj9 } = CHORDS;
-  for (const beat of [0, 1, 2]) {
-    notes.push({ beat: end + beat, instrument: 'ride', volume: 0.65 }, { beat: end + beat, instrument: 'brush', volume: 0.5 });
-    notes.push({ beat: end + beat, instrument: 'bass', volume: 0.85, pitch: [36, 34, 31][beat], length: 0.92 });
-  }
-  for (const pitch of C13.voicing) notes.push({ beat: end, instrument: 'vibes', volume: 0.45, pitch, length: 2 });
-  for (const pitch of [...Fmaj9.voicing, 72]) notes.push({ beat: end + 3, instrument: 'vibes', volume: 0.5, pitch, length: 6 });
-  notes.push({ beat: end + 3, instrument: 'bass', volume: 0.95, pitch: 29, length: 5 }, { beat: end + 3, instrument: 'ride', volume: 0.8 }, { beat: end + 3, instrument: 'snare', volume: 0.5 });
+  [36, 34, 31, 28].forEach((pitch, beat) => {
+    add(beat, 'bass', 0.88, { pitch, length: 0.92 });
+    add(beat, 'ride', beat % 2 ? 0.8 : 0.62);
+    add(beat, 'brush', beat % 2 ? 0.75 : 0.5);
+  });
+  for (const beat of [1, 3]) add(beat, 'hat', 0.6);
+  for (const pitch of C13.voicing) add(0, 'vibes', 0.45, { pitch, length: 1.6 });
+  [[2, 67], [2 + SWING, 69], [3, 70], [3 + SWING, 74]].forEach(([beat, pitch]) => add(beat, 'vibes', 0.6, { pitch, length: 0.5 }));
+  add(3, 'snare', 0.45);
+  add(3 + SWING, 'snare', 0.6);
+
+  // Home. Everyone lands together and lets it ring.
+  for (const pitch of [...Fmaj9.voicing, 72]) add(RESOLVE, 'vibes', 0.55, { pitch, length: 6 });
+  add(RESOLVE, 'bass', 1, { pitch: 29, length: 6 });
+  add(RESOLVE, 'ride', 0.95);
+  add(RESOLVE, 'snare', 0.7);
+  add(RESOLVE, 'hat', 0.6);
   return notes.sort((a, b) => a.beat - b.beat);
 }

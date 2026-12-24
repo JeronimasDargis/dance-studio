@@ -1,6 +1,7 @@
 import type { GameState, SavedRoutine } from '../core/progression';
-import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, loadRoutine, MAX_NAME, renameRoutine, saveRoutine } from '../core/savedRoutines';
+import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, isCurrent, loadRoutine, MAX_NAME, renameRoutine, saveRoutine } from '../core/savedRoutines';
 import { likelyScore } from '../core/scoring';
+import { getEnding } from '../data/endings';
 import { getMove } from '../data/moves';
 import type { App } from './app';
 import { h, plural, points, refill } from './dom';
@@ -67,7 +68,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
       return nameBox.focus();
     }
     const clash = findSaved(app.state.savedRoutines, name);
-    if (clash && clash.moves.join() !== app.state.routine.join() && !sure) return ask({ kind: 'overwrite', name });
+    if (clash && !isCurrent(app.state, clash) && !sure) return ask({ kind: 'overwrite', name });
     apply(saveRoutine(app.state, name), `Saved as ${name}.`);
     nameBox.value = name;
     focus(keyFor(name, 'load'));
@@ -80,7 +81,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
     onChange();
   };
   const replace = (name: string) => {
-    apply(saveRoutine(app.state, name), `${name} now has your current moves.`);
+    apply(saveRoutine(app.state, name), `${name} now has your current moves and ending.`);
     focus(keyFor(name, 'load'));
   };
   const remove = (name: string) => {
@@ -113,7 +114,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
   function row(routine: SavedRoutine, i: number): HTMLElement {
     const { name, moves } = routine;
     const { state } = app;
-    const same = moves.join() === state.routine.join();
+    const same = isCurrent(state, routine);
     const open = pending && pending.kind !== 'overwrite' && pending.name === name ? pending.kind : null;
     if (open === 'rename') {
       const input = h('input', { type: 'text', maxlength: MAX_NAME, value: name, autocomplete: 'off', 'aria-label': `New name for ${name}`, 'data-key': 'answer' });
@@ -138,7 +139,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
         'div',
         { class: 'saved-about' },
         h('h3', {}, name, same && h('span', { class: 'saved-now' }, 'On the floor now')),
-        h('p', {}, moves.map((m) => getMove(m).name).join(', ')),
+        h('p', {}, `${moves.map((m) => getMove(m).name).join(', ')}. Ending: ${getEnding(routine.ending).name}.`),
         h('p', {}, `${plural(moves.length, 'move')}, about ${points(likelyScore(moves.map(getMove), state.students))} points with your team today`),
       ),
       open === 'load' && question('The routine you are working on is not saved. Load this one and lose it?', 'Load anyway', 'Keep working', () => load(name, true)),
@@ -165,7 +166,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
           { class: 'save-form', on: { submit: (e) => (e.preventDefault(), save()) } },
           h('label', { for: 'routine-name' }, 'Save the current routine as'),
           h('div', {}, nameBox, h('button', { class: 'primary', type: 'submit' }, 'Save')),
-          pending?.kind === 'overwrite' && question(`You already have ${findSaved(state.savedRoutines, pending.name)?.name}. Replace its moves?`, 'Replace', 'Pick another name', () => save(true)),
+          pending?.kind === 'overwrite' && question(`You already have ${findSaved(state.savedRoutines, pending.name)?.name}. Replace its moves and ending?`, 'Replace', 'Pick another name', () => save(true)),
         ),
       state.savedRoutines.length
         ? h('ul', { class: 'saved-list' }, state.savedRoutines.map(row))

@@ -1,9 +1,14 @@
-export const MOVE_TYPES = ['turn', 'leap', 'jump'] as const;
+/** The showy moves. Judges want one of each, and each has its own skill. */
+export const TRICK_TYPES = ['turn', 'leap', 'jump'] as const;
+/** Steps link the tricks together and draw on the timing skill. */
+export const MOVE_TYPES = [...TRICK_TYPES, 'step'] as const;
 export type MoveType = (typeof MOVE_TYPES)[number];
 
-/** Everything a dancer can train: one skill per kind of move, and keeping to the beat. */
-export const SKILLS = [...MOVE_TYPES, 'timing'] as const;
+/** Everything a dancer can train: one skill per kind of trick, and keeping to the beat. */
+export const SKILLS = [...TRICK_TYPES, 'timing'] as const;
 export type Skill = (typeof SKILLS)[number];
+/** The skill that decides how cleanly a kind of move is danced. */
+export const skillFor = (type: MoveType): Skill => (type === 'step' ? 'timing' : type);
 
 /** What the rules need to know about a move. The animation lives beside it in src/data/moves. */
 export interface MoveRules {

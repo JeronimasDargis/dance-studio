@@ -115,7 +115,7 @@ const key = () => h('p', { class: 'key', 'aria-hidden': 'true' }, OUTCOMES.map((
 
 /** Who was early, late or on the beat, drawn as a mark either side of a centre line. */
 function timingTable(result: PerformanceResult): HTMLElement {
-  const total = result.moves.length;
+  const timings = [...result.moves.map((m) => m.timing), result.endingTiming];
   return h(
     'div',
     {},
@@ -128,7 +128,7 @@ function timingTable(result: PerformanceResult): HTMLElement {
         h(
           'thead',
           {},
-          h('tr', {}, h('th', { scope: 'col' }, 'Student'), result.moves.map((m) => h('th', { scope: 'col', class: m.type }, getMove(m.moveId).name)), h('th', { scope: 'col', class: 'num' }, 'On the beat')),
+          h('tr', {}, h('th', { scope: 'col' }, 'Student'), result.moves.map((m) => h('th', { scope: 'col', class: m.type }, getMove(m.moveId).name)), h('th', { scope: 'col', class: 'ending' }, 'Ending'), h('th', { scope: 'col', class: 'num' }, 'On the beat')),
         ),
         h(
           'tbody',
@@ -138,16 +138,16 @@ function timingTable(result: PerformanceResult): HTMLElement {
               'tr',
               {},
               h('th', { scope: 'row' }, s.name),
-              result.moves.map((m) => {
-                const grade = timingGrade(m.timing[i]);
+              timings.map((timing) => {
+                const grade = timingGrade(timing[i]);
                 return h(
                   'td',
                   {},
-                  h('span', { class: `offbeat ${grade}`, title: `${Math.abs(m.timing[i]).toFixed(2)} of a beat ${m.timing[i] < 0 ? 'early' : 'late'}` }, h('i', { style: `left:${50 + m.timing[i] * 100}%`, 'aria-hidden': 'true' })),
+                  h('span', { class: `offbeat ${grade}`, title: `${Math.abs(timing[i]).toFixed(2)} of a beat ${timing[i] < 0 ? 'early' : 'late'}` }, h('i', { style: `left:${50 + timing[i] * 100}%`, 'aria-hidden': 'true' })),
                   h('span', { class: `grade ${grade}` }, grade === 'on' ? 'On' : TIMING_NAMES[grade]),
                 );
               }),
-              h('td', { class: 'num' }, `${result.moves.filter((m) => timingGrade(m.timing[i]) === 'on').length} of ${total}`),
+              h('td', { class: 'num' }, `${timings.filter((t) => timingGrade(t[i]) === 'on').length} of ${timings.length}`),
             ),
           ),
         ),

@@ -1,12 +1,12 @@
 import { STUDENTS } from '../data/students';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
-import { MAX_ROUTINE } from './routine';
+import { DEFAULT_ENDING, MAX_ROUTINE } from './routine';
 import { cleanName, findSaved } from './savedRoutines';
-import { MOVE_TYPES, SKILLS, type Medal, type SkillXp, type Student } from './types';
+import { SKILLS, TRICK_TYPES, type Medal, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines. Version 1 saves are brought up to date when read. */
-const VERSION = 2;
+/** Version 2 added timing and saved routines, version 3 endings. Older saves are brought up to date when read. */
+const VERSION = 3;
 export const STARTING_MONEY = 120;
 
 export function newGame(seed: number): GameState {
@@ -14,6 +14,7 @@ export function newGame(seed: number): GameState {
     money: STARTING_MONEY,
     students: STUDENTS.map((s) => ({ id: s.id, xp: { ...s.startingXp } })),
     routine: [],
+    ending: DEFAULT_ENDING,
     routineName: null,
     savedRoutines: [],
     medals: {},
@@ -36,15 +37,15 @@ const count = (v: unknown, fallback: number, max = Number.MAX_SAFE_INTEGER) =>
  * other skills, so an experienced team is not sent back to the start.
  */
 function startingTiming(xp: SkillXp, least: number): number {
-  const average = MOVE_TYPES.reduce((sum, type) => sum + xp[type], 0) / MOVE_TYPES.length;
+  const average = TRICK_TYPES.reduce((sum, type) => sum + xp[type], 0) / TRICK_TYPES.length;
   return Math.max(least, Math.round(average * 0.75));
 }
 
 /**
  * Reads a save. Anything missing or damaged falls back to its starting value, and
- * moves that no longer exist are dropped. Returns null if it is not a save at all.
+ * moves that no longer exist are dropped. A routine with no ending gets the default. Returns null if it is not a save at all.
  */
-export function parseSave(text: string | null, knownMoves: ReadonlySet<string>): GameState | null {
+export function parseSave(text: string | null, knownMoves: ReadonlySet<string>, knownEndings: ReadonlySet<string>): GameState | null {
   if (!text) return null;
   let raw: unknown;
   try {
@@ -52,7 +53,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlySet<string>):
   } catch {
     return null;
   }
-  if (!isObject(raw) || (raw.version !== 1 && raw.version !== VERSION)) return null;
+  if (!isObject(raw) || ![1, 2, VERSION].includes(raw.version as number)) return null;
   const fresh = newGame(count(raw.seed, 1));
   const savedStudents = Array.isArray(raw.students) ? raw.students.filter(isObject) : [];
   const students = fresh.students.map((student): Student => {
@@ -71,16 +72,18 @@ export function parseSave(text: string | null, knownMoves: ReadonlySet<string>):
   }
   const readMoves = (moves: unknown) =>
     (Array.isArray(moves) ? moves : []).filter((id): id is string => typeof id === 'string' && knownMoves.has(id)).slice(0, MAX_ROUTINE);
+  const readEnding = (ending: unknown) => (typeof ending === 'string' && knownEndings.has(ending) ? ending : DEFAULT_ENDING);
   const savedRoutines: SavedRoutine[] = [];
   for (const entry of Array.isArray(raw.savedRoutines) ? raw.savedRoutines.filter(isObject) : []) {
     const name = cleanName(typeof entry.name === 'string' ? entry.name : '');
     const moves = readMoves(entry.moves);
-    if (name && moves.length && !findSaved(savedRoutines, name)) savedRoutines.push({ name, moves });
+    if (name && moves.length && !findSaved(savedRoutines, name)) savedRoutines.push({ name, moves, ending: readEnding(entry.ending) });
   }
   return {
     money: count(raw.money, fresh.money),
     students,
     routine: readMoves(raw.routine),
+    ending: readEnding(raw.ending),
     routineName: (typeof raw.routineName === 'string' && findSaved(savedRoutines, raw.routineName)?.name) || null,
     savedRoutines,
     medals,

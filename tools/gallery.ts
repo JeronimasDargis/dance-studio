@@ -1,10 +1,11 @@
 /**
- * Development page showing frames from every move side by side.
+ * Development page showing frames from every move and ending side by side.
  * Run `npm run dev` and open /gallery.html. Options:
- *   ?move=pirouette      one move            ?type=leap       one group
+ *   ?move=pirouette      one move            ?type=leap       one group (or type=ending)
  *   ?frames=12           frames per move     ?outcome=fall    show a mistake
  */
 import type { Outcome } from '../src/core/types';
+import { ENDINGS, getEndingClip } from '../src/data/endings';
 import { getClip, MOVES } from '../src/data/moves';
 import { STUDENTS } from '../src/data/students';
 import { COUNT_IN, Director, newPlacement } from '../src/dance/director';
@@ -24,16 +25,23 @@ stage.mount(box);
 stage.setCast([STUDENTS[Number(query.get('dancer') ?? 2)]]);
 const placement = newPlacement();
 
+const wanted = (id: string, type: string) => (query.get('move') ?? id) === id && (query.get('type') ?? type) === type;
+const spot = [{ x: 0, z: 0 }];
+
 for (const move of MOVES) {
-  if (query.has('move') && query.get('move') !== move.id) continue;
-  if (query.has('type') && query.get('type') !== move.type) continue;
-  const director = new Director([{ clip: getClip(move.id), outcomes: [outcome] }], [{ x: 0, z: 0 }]);
+  if (wanted(move.id, move.type)) strip(`${move.name} (${move.type}, ${move.difficulty})`, new Director([{ clip: getClip(move.id), outcomes: [outcome] }], spot), move.beats - 0.5 + extra);
+}
+for (const ending of ENDINGS) {
+  if (wanted(ending.id, 'ending')) strip(`${ending.name} (ending)`, new Director([], spot, { clip: getEndingClip(ending.id) }), 5);
+}
+
+function strip(title: string, director: Director, until: number): void {
   const section = document.createElement('section');
-  section.innerHTML = `<h2>${move.name} (${move.type}, ${move.difficulty})</h2><div class="strip"></div>`;
+  section.innerHTML = `<h2>${title}</h2><div class="strip"></div>`;
   for (let i = 0; i < frames; i++) {
     const from = Number(query.get('from') ?? 0.4);
-    const to = Number(query.get('to') ?? move.beats - 0.5 + extra);
-    const beat = from + ((to - from) * i) / (frames - 1);
+    const to = Number(query.get('to') ?? until);
+    const beat = from + ((to - from) * i) / Math.max(1, frames - 1);
     director.place(0, COUNT_IN + beat, placement);
     stage.place(0, placement);
     stage.render({ x: placement.x, y: 1.05, width: 2.5, height: 2.75, from: 1.5 });
