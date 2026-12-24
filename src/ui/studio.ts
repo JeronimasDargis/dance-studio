@@ -15,10 +15,9 @@ import { SKILL_NAMES } from './labels';
 import { likelyWith } from './likely';
 import { lineUpPanel } from './lineUp';
 import { portrait } from './portrait';
+import { FEW, roomShot } from './room';
 import { groupTags, moveThrough, rosterTools } from './roster';
 
-/** More than this and the names get smaller and the camera looks from higher up, to keep the rows apart. */
-const FEW = 5;
 /** Seconds two dancers take to change places. */
 const WALK = 0.7;
 
@@ -231,9 +230,14 @@ export function studioScreen(app: App): Screen {
       'li',
       { class: 'student' },
       h('div', { class: 'student-head' }, h('h2', {}, portrait(look), h('span', {}, name, tagged && groupTags(app, id))), !going && removeButton()),
-      going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book)))],
+      going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book))), h('p', { class: 'attendance' }, attendance(id))],
     );
   }
+
+  const attendance = (id: string) => {
+    const { attended, missed } = app.state.attendance[id] ?? { attended: 0, missed: 0 };
+    return attended + missed ? `Came to ${attended} of ${plural(attended + missed, 'rehearsal')}` : 'No rehearsals yet';
+  };
 
   /** The place each dancer should be in, in team order. */
   const targets = (): Spot[] => {
@@ -291,10 +295,7 @@ export function studioScreen(app: App): Screen {
           placement.y = floorHeight(placement.pose);
           app.stage.place(i, placement);
         });
-        // Dancers near the front look bigger and further out, so leave them more room.
-        const margin = team.length > 6 ? 0.6 : 0.85;
-        const width = Math.max(4.6, ...walks.map(({ to }) => 2 * (Math.abs(to.x) + margin) * (1 + to.z / 10)));
-        app.stage.render({ x: 0, y: 0.95, width, height: team.length > 6 ? 5.8 : team.length > FEW ? 3.4 : 2.75, from: team.length > 6 ? 4.8 : team.length > FEW ? 2.6 : 1.6 });
+        app.stage.render(roomShot(walks.map(({ to }) => to)));
         tags.forEach((tag, i) => {
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;

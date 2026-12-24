@@ -1,4 +1,5 @@
 import { activeGroup, dancersIn, MAIN } from '../core/groups';
+import { knowledgeOf, knowsAll } from '../core/knowledge';
 import type { GameState, SavedRoutine } from '../core/progression';
 import { cleanName, MAX_NAME } from '../core/names';
 import { deleteRoutine, findSaved, hasUnsavedWork, isCurrent, loadRoutine, renameRoutine, saveRoutine } from '../core/savedRoutines';
@@ -145,7 +146,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
         { class: 'saved-about' },
         h('h3', {}, name, same && h('span', { class: 'saved-now' }, 'On the floor now')),
         h('p', {}, `${moves.map((m) => getMove(m).name).join(', ')}. Ending: ${getEnding(routine.ending).name}. Music: ${getTrack(routine.track).name}.`),
-        h('p', {}, `${plural(moves.length, 'move')}${dancers.length ? `, about ${points(likelyScore(moves.map(getMove), dancers))} points with ${now.id === MAIN ? 'the main group' : now.name} today` : ''}`),
+        h('p', {}, `${plural(moves.length, 'move')}${dancers.length ? `, about ${points(likelyScore(moves.map(getMove), dancers))} points with ${now.id === MAIN ? 'the main group' : now.name}. ${knowledgeOf(state, { moves, ending: routine.ending }, dancers).filter(knowsAll).length} of ${dancers.length} ${dancers.length === 1 ? 'knows' : 'know'} it` : ''}`),
       ),
       open === 'load' && question('The routine you are working on is not saved. Load this one and lose it?', 'Load anyway', 'Keep working', () => load(name, true)),
       open === 'replace' && question(`Replace ${name} with the routine you are working on?`, 'Replace', 'Keep it as it is', () => replace(name)),

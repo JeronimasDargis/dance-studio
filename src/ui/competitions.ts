@@ -1,12 +1,15 @@
 import { activeGroup, dancersIn, MAIN } from '../core/groups';
+import { groupKnowledge, knowsAll } from '../core/knowledge';
 import { entryProblem, isUnlocked } from '../core/progression';
 import { likelyScore } from '../core/scoring';
 import type { Medal } from '../core/types';
+import { profiles } from '../core/team';
 import { COMPETITIONS } from '../data/competitions';
 import { getMove } from '../data/moves';
 import type { App, Screen } from './app';
 import { h, money, points, refill } from './dom';
 import { groupBar } from './groups';
+import { whatIsNew, whoKnows } from './knowing';
 import { MEDAL_NAMES } from './labels';
 
 const MEDALS: readonly Medal[] = ['bronze', 'silver', 'gold'];
@@ -16,12 +19,48 @@ export function competitionsScreen(app: App): Screen {
   const venues = h('ol', { class: 'venues' });
   const groups = groupBar(app, 'Who competes?', () => draw());
 
+  /** Asks before anyone goes on stage with a dance they do not know. */
+  const warning = h('dialog', { class: 'saved warning', 'aria-labelledby': 'warning-title' });
+  const enter = (index: number) => {
+    const { state } = app;
+    const group = activeGroup(state);
+    const team = profiles(dancersIn(state));
+    const knowledge = groupKnowledge(state);
+    if (knowledge.every(knowsAll)) return app.compete(index);
+    const routine = group.routine.map(getMove);
+    const lost = knowledge.flatMap((k, i) => (knowsAll(k) ? [] : [{ name: team[i].name, what: whatIsNew(k) }]));
+    refill(warning, [
+      h('h2', { id: 'warning-title' }, whoKnows(team.map((s) => s.name), knowledge)),
+      h('p', {}, 'They will be confused on stage: late, copying the others and making more mistakes. Competing does not teach the dance. A rehearsal does, and it is free.'),
+      h('ul', { class: lost.length > 4 ? 'lost-list many' : 'lost-list' }, lost.map(({ name, what }) => h('li', {}, h('b', {}, name), h('span', {}, what)))),
+      h(
+        'dl',
+        { class: 'forecast' },
+        h('div', {}, h('dt', {}, 'Likely score now'), h('dd', {}, points(likelyScore(routine, dancersIn(state), knowledge)))),
+        h('div', {}, h('dt', {}, 'Once everyone knows it'), h('dd', {}, points(likelyScore(routine, dancersIn(state))))),
+        h('div', {}, h('dt', {}, 'Bronze needs'), h('dd', {}, points(COMPETITIONS[index].targets.bronze))),
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        h('button', { class: 'quiet', type: 'button', on: { click: () => warning.close() } }, 'Cancel'),
+        h('button', { class: 'secondary', type: 'button', on: { click: () => app.compete(index) } }, 'Compete anyway'),
+        h('button', { class: 'primary', type: 'button', 'data-key': 'rehearse-first', on: { click: () => app.rehearse() } }, 'Rehearse first'),
+      ),
+    ]);
+    warning.showModal();
+    // The safe answer has the focus, so a stray Enter costs nothing.
+    warning.querySelector<HTMLElement>('[data-key=rehearse-first]')?.focus();
+  };
+
   const draw = () => {
     const { state } = app;
     const { id, name, routine: moves } = activeGroup(state);
     const routine = moves.map(getMove);
     const dancers = dancersIn(state);
     const problem = !dancers.length ? `Nobody is in ${name}.` : !routine.length ? `${name} has no routine yet.` : entryProblem(routine.map((m) => m.type));
+    const knowledge = groupKnowledge(state);
+    const ready = knowledge.every(knowsAll);
     refill(about, [
       problem
         ? h(
@@ -30,7 +69,7 @@ export function competitionsScreen(app: App): Screen {
             `${problem} `,
             dancers.length ? h('button', { class: 'link', on: { click: () => app.show('choreography') } }, 'Go to choreography') : h('button', { class: 'link', on: { click: () => groups.edit() } }, 'Choose dancers'),
           )
-        : h('p', {}, h('b', {}, name), ' would score about ', h('b', {}, points(likelyScore(routine, dancers))), ` with its current routine. ${id === MAIN ? '' : 'Only its dancers learn from it. '}Win any medal to open the next competition.`),
+        : h('p', {}, h('b', {}, name), ' would score about ', h('b', {}, points(likelyScore(routine, dancers, knowledge))), ready ? ' with its current routine. ' : ' today. ', !ready && [h('b', { class: 'not-ready' }, whoKnows(profiles(dancers).map((s) => s.name), knowledge)), ` Once everyone does, about ${points(likelyScore(routine, dancers))}. `, h('button', { class: 'link', on: { click: () => app.rehearse() } }, 'Rehearse it'), '. '], `${id === MAIN ? '' : 'Only its dancers learn from it. '}Win any medal to open the next competition.`),
     ]);
     refill(
       venues,
@@ -60,7 +99,7 @@ export function competitionsScreen(app: App): Screen {
             'div',
             { class: 'venue-enter' },
             !blocked && h('p', { class: 'entering' }, name),
-            h('button', { class: 'primary', disabled: blocked, on: { click: () => app.compete(i) } }, c.entryFee ? `Enter for ${money(c.entryFee)}` : 'Enter for free'),
+            h('button', { class: 'primary', disabled: blocked, on: { click: () => enter(i) } }, c.entryFee ? `Enter for ${money(c.entryFee)}` : 'Enter for free'),
             reason && h('p', {}, reason),
           ),
         );
@@ -69,5 +108,5 @@ export function competitionsScreen(app: App): Screen {
   };
   draw();
 
-  return { element: h('main', { class: 'competitions' }, h('h1', {}, 'Competitions'), groups.element, about, venues) };
+  return { element: h('main', { class: 'competitions' }, h('h1', {}, 'Competitions'), groups.element, about, venues, warning) };
 }

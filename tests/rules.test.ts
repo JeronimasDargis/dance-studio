@@ -185,7 +185,7 @@ describe('competitions', () => {
     const state = newGame(1);
     expect(isUnlocked(state, COMPETITIONS, 0)).toBe(true);
     expect(isUnlocked(state, COMPETITIONS, 1)).toBe(false);
-    const score = (n: number) => ({ seed: 0, moves: [], endingTiming: [], score: n, average: n / 4, timingCost: 0, perfectScore: n });
+    const score = (n: number) => ({ seed: 0, moves: [], endingTiming: [], endingConfused: [], score: n, average: n / 4, timingCost: 0, confusionCost: 0, perfectScore: n });
     const gold = settleCompetition(state, first, score(first.targets.gold)).state;
     expect(isUnlocked(gold, COMPETITIONS, 1)).toBe(true);
     const later = settleCompetition(gold, first, score(first.targets.bronze));
@@ -869,7 +869,7 @@ describe('saving', () => {
     const state = parseSave(secondSave, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
     const { version, savedRoutines, ...same } = old;
     expect(version).toBe(2);
-    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], groups: [], active: MAIN, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
+    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], groups: [], active: MAIN, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })), rehearsalsFinished: 0, dances: state.dances, attendance: {}, register: null });
     expect(savedRoutines).toHaveLength(2);
     expect(isChanged(state)).toBe(false);
     expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS, TRACK_IDS)).toEqual(state);

@@ -1,4 +1,5 @@
 import { activeGroup, allGroups, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, MAIN, MAIN_NAME, MAX_GROUP_NAME, MAX_GROUPS, MAX_IN_GROUP, nameProblem, suggestName, type Group } from '../core/groups';
+import { groupKnowledge, knowsAll } from '../core/knowledge';
 import { cleanName } from '../core/names';
 import { skillLevel } from '../core/progression';
 import { hasUnsavedWork } from '../core/savedRoutines';
@@ -25,6 +26,9 @@ function standing(app: App, group: Group): string {
   if (!dancers.length) return 'Nobody in it';
   return `${plural(dancers.length, 'dancer')}, ${group.routine.length ? `about ${points(likelyWith(group.routine, dancers))}` : 'no routine yet'}`;
 }
+
+/** How many in a group have some of its routine to learn. */
+const behind = (app: App, group: Group) => (group.routine.length ? groupKnowledge(app.state, group).filter((k) => !knowsAll(k)).length : 0);
 
 /** The choice of group at the top of a screen. The one chosen is the one being edited, and the one that performs. */
 export function groupBar(app: App, title: string, onChange: () => void): GroupBar {
@@ -57,6 +61,7 @@ export function groupBar(app: App, title: string, onChange: () => void): GroupBa
               'button',
               { class: `group-choice${dancersIn(state, g).length ? '' : ' empty'}`, 'data-key': `group-${g.id}`, 'aria-pressed': String(g.id === now.id), on: { click: () => choose(g) } },
               h('b', {}, g.name),
+              behind(app, g) > 0 && h('i', { class: 'to-learn', title: 'Dancers who do not know all of the routine yet' }, `${behind(app, g)} to learn`),
               h('span', {}, standing(app, g), dancersIn(state, g).length && g.routine.length ? h('span', { class: 'sr-only' }, ' points') : null),
             ),
           ),

@@ -1,7 +1,8 @@
 import type { PerformanceResult } from '../core/scoring';
 import { timingGrade } from '../core/timing';
-import { activeGroup, dancersIn } from '../core/groups';
-import { profiles, whoStandsWhere } from '../core/team';
+import { activeGroup } from '../core/groups';
+import type { Student } from '../core/types';
+import { getProfile } from '../data/students';
 import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
@@ -12,19 +13,23 @@ import { getTrack } from '../music/tracks';
 import type { Backdrop } from '../stage/scenery';
 import type { App, Screen } from './app';
 import { announce, h, points } from './dom';
-import { OUTCOME_MARKS, OUTCOME_NAMES } from './labels';
+import { listNames } from './knowing';
+import { CONFUSED_MARK, CONFUSED_NAME, OUTCOME_MARKS, OUTCOME_NAMES } from './labels';
 import { muteButton, volumeSlider } from './sound';
 
 export interface Show {
   title: string;
   /** The theatre's lighting, or null for a rehearsal in the studio. */
   backdrop: Backdrop | null;
+  /** Everyone dancing, in the order they joined the studio. The rest of the group's places stay empty. */
+  cast: readonly Student[];
   result: PerformanceResult;
   /** The pose the routine finishes on. */
   ending: string;
   /** The music it is danced to. */
   track: string;
-  onEnd(): void;
+  /** `finished` is false if the player stopped it before the end. */
+  onEnd(finished: boolean): void;
 }
 
 /** How long a mistake's label stays above a dancer's head. */
@@ -34,23 +39,28 @@ export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
   // The results list dancers in the order they joined. From here on everything goes by where they stand,
   // so neighbours tip opposite ways when they fall, whoever they are.
-  const order = whoStandsWhere(app.state);
+  const { lineUp } = activeGroup(app.state);
+  const places = lineUp.flatMap((id, place) => (show.cast.some((s) => s.id === id) ? [place] : []));
+  const order = places.map((place) => show.cast.findIndex((s) => s.id === lineUp[place]));
   const placed = <T>(list: readonly T[]) => order.map((i) => list[i]);
-  const team = placed(profiles(dancersIn(app.state)));
-  const moves = result.moves.map((m) => ({ ...m, outcomes: placed(m.outcomes), timing: placed(m.timing) }));
+  const team = placed(show.cast.map((s) => getProfile(s.id)));
+  const moves = result.moves.map((m) => ({ ...m, outcomes: placed(m.outcomes), timing: placed(m.timing), confused: placed(m.confused) }));
   const endingTiming = placed(result.endingTiming);
-  const spots = formation(team.length);
+  const endingConfused = placed(result.endingConfused);
+  const everySpot = formation(lineUp.length);
+  const spots = places.map((place) => everySpot[place]);
+  const absent = lineUp.filter((_, place) => !places.includes(place)).map((id) => getProfile(id).name);
   /** Extra room this team needs on each side, compared with four dancers. */
-  const wider = reach(spots) - reach(formation(4));
-  const crowded = team.length > 6;
+  const wider = reach(everySpot) - reach(formation(4));
+  const crowded = lineUp.length > 6;
   // The front of three rows is nearer the camera, so it needs a little more.
   const width = Math.max(6.4, 9.2 + wider * 2 + (crowded ? 1.4 : 0));
   const ending = getEnding(show.ending);
   const track = getTrack(show.track);
   const director = new Director(
-    moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
+    moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing, confused: m.confused })),
     spots,
-    { clip: getEndingClip(ending.id), timing: endingTiming },
+    { clip: getEndingClip(ending.id), timing: endingTiming, confused: endingConfused },
     result.seed,
   );
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -90,7 +100,7 @@ export function performanceScreen(app: App, show: Show): Screen {
     'main',
     { class: `show ${show.backdrop ? 'theatre' : 'rehearsal'}` },
     view,
-    h('div', { class: 'show-title' }, h('h1', {}, show.title), h('p', {}, h('b', {}, activeGroup(app.state).name), show.backdrop ? null : '. Free practice, nothing at stake.')),
+    h('div', { class: 'show-title' }, h('h1', {}, show.title), h('p', {}, h('b', {}, activeGroup(app.state).name), !show.backdrop && ['. ', h('span', { class: 'hint' }, 'Dance it to the end and everyone here will know it. '), absent.length > 0 && `${listNames(absent)} ${absent.length === 1 ? 'is' : 'are'} away.`])),
     h('div', { class: 'score' }, h('span', { class: 'score-label' }, 'Score'), score, gain, meter),
     h(
       'div',
@@ -103,17 +113,17 @@ export function performanceScreen(app: App, show: Show): Screen {
         volumeSlider(),
         muteButton(),
         pause,
-        h('button', { class: 'secondary', on: { click: () => finish() } }, show.backdrop ? 'Skip to results' : 'End rehearsal'),
+        h('button', { class: 'secondary', on: { click: () => finish(false) } }, show.backdrop ? 'Skip to results' : 'Stop early'),
       ),
     ),
   );
 
   let ended = false;
   let fade = 0.15;
-  const finish = () => {
+  const finish = (danced: boolean) => {
     if (ended) return;
     ended = true;
-    show.onEnd();
+    show.onEnd(danced);
   };
 
   return {
@@ -133,12 +143,14 @@ export function performanceScreen(app: App, show: Show): Screen {
       let lastMove = -2;
       let scored = 0;
       let endingShown = false;
-      const showTiming = (timing: readonly number[]) => {
+      const showTiming = (timing: readonly number[], confused: readonly boolean[]) => {
         dots.forEach((dot, i) => {
           dot.hidden = false;
-          dot.style.left = `${50 + timing[i] * 100}%`;
+          dot.style.left = `${Math.min(100, 50 + timing[i] * 100)}%`;
         });
-        inTime.textContent = `${timing.filter((t) => timingGrade(t) === 'on').length} of ${timing.length} on the beat`;
+        const on = timing.filter((t) => timingGrade(t) === 'on').length;
+        const lost = confused.filter(Boolean).length;
+        inTime.textContent = lost === timing.length ? `${lost} of ${lost} confused` : lost ? `${on} on the beat, ${lost} confused` : `${on} of ${timing.length} on the beat`;
       };
       let total = 0;
       let camera = 0;
@@ -166,8 +178,8 @@ export function performanceScreen(app: App, show: Show): Screen {
         }
 
         while (scored < result.moves.length && now >= director.judgedBeat(scored)) {
-          const { total: points, timing } = moves[scored];
-          showTiming(timing);
+          const { total: points, timing, confused } = moves[scored];
+          showTiming(timing, confused);
           total += points;
           score.textContent = total.toLocaleString('en-GB');
           gain.textContent = `+${points}`;
@@ -176,7 +188,7 @@ export function performanceScreen(app: App, show: Show): Screen {
         }
         if (!endingShown && now >= director.endingJudged) {
           endingShown = true;
-          showTiming(endingTiming);
+          showTiming(endingTiming, endingConfused);
         }
 
         spots.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));
@@ -185,15 +197,19 @@ export function performanceScreen(app: App, show: Show): Screen {
         camera = calm ? 0 : camera + (centre - camera) * Math.min(1, seconds * 3);
         app.stage.render({ x: camera, y: 1.22, width: calm ? width + 1.4 : width, height: 4.4, from: crowded ? 3.3 : 1.75 });
 
+        // A whole group can be confused at once, which is too many long labels for a phone.
+        const short = crowded || (team.length > 1 && innerWidth < 640);
         const latest = director.segments.findLastIndex((_, i) => now >= director.cruxBeat(i) - 0.5);
         tags.forEach((tag, i) => {
           // Each label appears when that dancer's own mistake happens, early or late.
           const since = latest < 0 ? -1 : director.ownBeat(i, now) - director.cruxBeat(latest);
           const outcome = since >= 0 && since < TAG_BEATS ? moves[latest].outcomes[i] : 'clean';
-          tag.hidden = outcome === 'clean';
-          if (outcome === 'clean') return;
-          tag.className = `mistake-tag ${outcome}`;
-          tag.textContent = crowded ? `${team[i].name} ${OUTCOME_MARKS[outcome]}` : `${team[i].name}: ${OUTCOME_NAMES[outcome].toLowerCase()}`;
+          // Until a mistake shows, say when someone is lost, from the moment they stop to look round.
+          const lost = outcome === 'clean' && director.isConfused(i, now);
+          tag.hidden = outcome === 'clean' && !lost;
+          if (tag.hidden) return;
+          tag.className = `mistake-tag ${lost ? 'confused' : outcome}`;
+          tag.textContent = (lost ? short : crowded) ? `${team[i].name} ${lost ? CONFUSED_MARK : OUTCOME_MARKS[outcome]}` : `${team[i].name}: ${(lost ? CONFUSED_NAME : OUTCOME_NAMES[outcome]).toLowerCase()}`;
           const { x, y } = app.stage.headOnScreen(i);
           tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
         });
@@ -202,7 +218,7 @@ export function performanceScreen(app: App, show: Show): Screen {
           // Let the last chord ring on over the results.
           fade = 1.8;
           announce(`Finished with ${points(result.score)} points.`);
-          finish();
+          finish(true);
         }
       });
     },

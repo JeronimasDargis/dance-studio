@@ -1,6 +1,8 @@
 import '@fontsource-variable/bricolage-grotesque';
 import './ui/style.css';
+import { finishRehearsal, openRegister, unmarked, whoIsHere, wrongMarks } from './core/attendance';
 import { activeGroup, dancersIn } from './core/groups';
+import { danceOf, groupKnowledge, knowledgeOf } from './core/knowledge';
 import { isUnlocked, settleCompetition, type GameState } from './core/progression';
 import { mixSeed } from './core/rng';
 import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
@@ -16,6 +18,7 @@ import { choreographyScreen } from './ui/choreography';
 import { competitionsScreen } from './ui/competitions';
 import { h, money } from './ui/dom';
 import { performanceScreen } from './ui/performance';
+import { registerScreen } from './ui/register';
 import { resultsScreen } from './ui/results';
 import { muteButton } from './ui/sound';
 import { studioScreen } from './ui/studio';
@@ -90,24 +93,44 @@ const app: App = {
     open(make(app), name);
   },
   rehearse() {
-    const { routine, ending, track } = activeGroup(state);
-    const dancers = dancersIn(state);
-    if (!routine.length || !dancers.length) return;
+    if (!activeGroup(state).routine.length || !dancersIn(state).length) return;
+    app.update(openRegister(state));
+    open(registerScreen(app), 'choreography');
+  },
+  startRehearsal() {
+    if (!state.register || unmarked(state).length || wrongMarks(state).length) return;
+    const group = activeGroup(state);
+    const { routine, ending, track } = group;
+    const cast = whoIsHere(state);
     const n = state.rehearsalsDanced + 1;
     app.update({ ...state, rehearsalsDanced: n });
     // Separate dice from competitions, so a rehearsal never gives the real result away.
-    const result = judgePerformance(routine.map(getMove), dancers, mixSeed(state.seed, 1, n));
-    perform({ title: 'Rehearsal', backdrop: null, result, ending, track, onEnd: () => open(resultsScreen(app, result, null)) });
+    const result = judgePerformance(routine.map(getMove), cast, mixSeed(state.seed, 1, n), knowledgeOf(state, danceOf(group), cast));
+    const { away } = state.register;
+    perform({
+      title: 'Rehearsal',
+      backdrop: null,
+      cast,
+      result,
+      ending,
+      track,
+      onEnd: (finished) => {
+        // Stopping early teaches nobody, and the register waits for them to try again.
+        if (finished) app.update(finishRehearsal(state));
+        open(resultsScreen(app, result, cast, { finished, away }));
+      },
+    });
   },
   compete(index) {
     const venue = COMPETITIONS[index];
     const { routine, ending, track } = activeGroup(state);
     const dancers = dancersIn(state);
     if (!isUnlocked(state, COMPETITIONS, index) || state.money < venue.entryFee || !dancers.length) return;
-    const result = judgePerformance(routine.map(getMove), dancers, mixSeed(state.seed, 2, state.competitionsDanced + 1));
+    const result = judgePerformance(routine.map(getMove), dancers, mixSeed(state.seed, 2, state.competitionsDanced + 1), groupKnowledge(state));
     perform({
       title: venue.name,
       backdrop: venue.backdrop,
+      cast: dancers,
       result,
       ending,
       track,
@@ -115,7 +138,7 @@ const app: App = {
         const before = state;
         const { state: after, reward } = settleCompetition(before, venue, result);
         app.update(after);
-        open(resultsScreen(app, result, { venue, reward, before }));
+        open(resultsScreen(app, result, dancers, { venue, reward, before }));
       },
     });
   },

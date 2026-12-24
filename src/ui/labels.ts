@@ -12,4 +12,7 @@ export const TYPE_NOTES: Record<MoveType, string> = {
 };
 export const OUTCOME_NAMES: Record<Outcome, string> = { clean: 'Clean', wobble: 'Wobble', stumble: 'Stumble', fall: 'Fall' };
 export const OUTCOME_MARKS: Record<Outcome, string> = { clean: '✓', wobble: '~', stumble: '!', fall: '✕' };
+/** Someone who does not know the move. It comes on top of any mistake they make. */
+export const CONFUSED_NAME = 'Confused';
+export const CONFUSED_MARK = '?';
 export const MEDAL_NAMES: Record<Medal, string> = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };

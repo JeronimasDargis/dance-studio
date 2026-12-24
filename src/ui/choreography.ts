@@ -1,4 +1,5 @@
 import { activeGroup, changeWork, dancersIn } from '../core/groups';
+import { groupKnowledge, knowsAll } from '../core/knowledge';
 import { skillLevel } from '../core/progression';
 import { addMove, hasRoom, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../core/routine';
 import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
@@ -14,6 +15,7 @@ import { getTrack, TRACKS } from '../music/tracks';
 import type { App, Screen } from './app';
 import { announce, h, points, refill } from './dom';
 import { groupBar } from './groups';
+import { whoKnows } from './knowing';
 import { TYPE_NAMES, TYPE_NOTES } from './labels';
 import { savedRoutinesDialog } from './savedRoutines';
 
@@ -373,6 +375,9 @@ export function choreographyScreen(app: App): Screen {
     );
     const moves = routine.map(getMove);
     const repeats = routine.length - new Set(routine).size;
+    const knowledge = groupKnowledge(app.state);
+    const knowing = knowledge.filter(knowsAll).length;
+    const ready = knowing === dancers.length;
     refill(summary, [
       h(
         'div',
@@ -390,7 +395,7 @@ export function choreographyScreen(app: App): Screen {
           'p',
           {},
           routine.length
-            ? [h('span', { class: 'places' }, 'Any move ', h('b', {}, `${used.open} of ${OPEN_PLACES}`)), h('span', { class: 'places steps-only' }, 'Steps only ', h('b', {}, `${used.step} of ${STEP_PLACES}`)), h('span', { class: 'likely' }, dancers.length ? [`${name} would score about `, h('b', {}, points(likelyScore(moves, dancers))), '.'] : `Nobody is in ${name}.`), repeats ? ' Repeated moves score less.' : null]
+            ? [h('span', { class: 'places' }, 'Any move ', h('b', {}, `${used.open} of ${OPEN_PLACES}`)), h('span', { class: 'places steps-only' }, 'Steps only ', h('b', {}, `${used.step} of ${STEP_PLACES}`)), h('span', { class: 'likely' }, dancers.length ? [`${name} would score about `, h('b', {}, points(likelyScore(moves, dancers))), '. ', h('b', { class: ready ? 'ready' : 'not-ready', title: whoKnows(team.map((s) => s.name), knowledge) }, ready ? 'Everyone knows it.' : `${knowing} of ${dancers.length} ${dancers.length === 1 ? 'knows' : 'know'} it`)] : `Nobody is in ${name}.`), repeats ? ' Repeated moves score less.' : null]
             : `Pick up to ${OPEN_PLACES} moves of any kind, plus ${STEP_PLACES} more steps if you like. Steps can go anywhere in the order.`,
         ),
       ),

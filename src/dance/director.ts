@@ -1,7 +1,9 @@
 import { Vector3 } from 'three';
 import { createRng, mixSeed } from '../core/rng';
+import { WORST_TIMING } from '../core/timing';
 import type { Outcome } from '../core/types';
 import { makeClip, newSample, type Clip, type Sample } from './clip';
+import { applyConfusion, between, hesitate, whereToLook, type Lateness } from './confusion';
 import { bend, spoil, type Flaw } from './flaws';
 import { formation, type Spot } from './formation';
 import { applyStumble, applyWobble, FALLEN_BACK, FALLEN_FORWARD, WOBBLE_LEAD } from './mistakes';
@@ -21,12 +23,15 @@ export interface RoutineStep {
   outcomes?: readonly Outcome[];
   /** Beats behind the music (positive) or ahead of it, one per dancer. */
   timing?: readonly number[];
+  /** Who does not know the move, one per dancer. */
+  confused?: readonly boolean[];
 }
 
 /** The pose that finishes a routine. Its clip ends held, not back in neutral. */
 export interface RoutineEnding {
   clip: Clip;
   timing?: readonly number[];
+  confused?: readonly boolean[];
 }
 
 interface Segment extends RoutineStep {
@@ -105,22 +110,25 @@ export class Director {
     this.totalBeats = start + (ending?.clip.beats ?? 0);
     this.endCentre = centre;
     this.mistakes = this.segments.map((_, i) => spots.map((_, dancer) => this.plan(i, dancer, seed)));
-    this.lateness = spots.map((_, dancer) => [
-      { beat: COUNT_IN - 1, late: 0 },
-      ...this.segments.flatMap(({ start: at, clip, timing }) => {
+    this.lateness = spots.map((_, dancer) => {
+      const points: Lateness[] = [{ beat: COUNT_IN - 1, late: 0 }];
+      for (const { start: at, clip, timing, confused } of this.segments) {
         const late = timing?.[dancer] ?? 0;
-        return [
-          { beat: at + clip.onset + late, late },
-          { beat: at + Math.max(clip.accent, clip.crux) + late, late },
-        ];
-      }),
-      ...this.finalLateness(ending?.timing?.[dancer] ?? 0),
-    ]);
+        // Someone who has just been copying hurries to be ready for a move they know.
+        const hurries = !confused?.[dancer] && points.at(-1)!.late > WORST_TIMING;
+        if (confused?.[dancer]) points.push(...hesitate(at, late, points.at(-1)!));
+        points.push({ beat: at + clip.onset + late, late, steady: hurries }, { beat: at + Math.max(clip.accent, clip.crux) + late, late });
+      }
+      const last = ending?.timing?.[dancer] ?? 0;
+      if (ending?.confused?.[dancer]) points.push(...hesitate(this.endStart, last, points.at(-1)!));
+      points.push(...this.finalLateness(last));
+      return points;
+    });
   }
   private readonly endCentre: number;
   private readonly mistakes: readonly (readonly (Mistake | undefined)[])[];
   /** For each dancer, how late they are at key moments. In between, it glides from one to the next. */
-  private readonly lateness: readonly (readonly { beat: number; late: number }[])[];
+  private readonly lateness: readonly (readonly Lateness[])[];
 
   private finalLateness(late: number): { beat: number; late: number }[] {
     return [
@@ -141,12 +149,22 @@ export class Director {
     if (next === 0) return beat;
     if (next < 0) return beat - points[points.length - 1].late;
     const [a, b] = [points[next - 1], points[next]];
-    return beat - (a.late + (b.late - a.late) * smooth((beat - a.beat) / (b.beat - a.beat)));
+    const through = (beat - a.beat) / (b.beat - a.beat);
+    return beat - (a.late + (b.late - a.late) * (b.steady ? through : smooth(through)));
   }
 
   /** Index of the move being danced, or -1 during the count-in and ending. */
   moveAt(beat: number): number {
     return beat >= this.endStart ? -1 : this.segments.findLastIndex((s) => beat >= s.start);
+  }
+
+  /** Whether a dancer is lost at this beat: from when they stop to look round until they have copied the move or hit the ending. */
+  isConfused(dancer: number, beat: number): boolean {
+    const parts = [...this.segments, ...(this.ending ? [{ ...this.ending, start: this.endStart }] : [])];
+    return parts.some(({ start, clip, timing, confused }) => {
+      const late = timing?.[dancer] ?? 0;
+      return confused?.[dancer] && beat > start + late - 0.75 && beat < start + Math.max(clip.accent, clip.crux) + late;
+    });
   }
 
   /** Beat at which mistakes in a move show, for a dancer who is on time. */
@@ -241,6 +259,8 @@ export class Director {
       }
     }
 
+    for (const i of [index + 1, index]) this.puzzle(i, dancer, musicBeat, beat, out.pose);
+
     this.skeleton.pose(out.pose);
     const offset = this.skeleton.floorOffset(out.pose, this.offset);
     const height = airborne ? Math.max(airHeight, offset.y) : offset.y;
@@ -251,6 +271,25 @@ export class Director {
     out.y = offset.y + (height - offset.y) * lift;
     out.yaw = yaw;
     return out;
+  }
+
+  /** Shows a dancer who does not know a move, or the ending, looking to the others and copying them. */
+  private puzzle(index: number, dancer: number, musicBeat: number, beat: number, pose: FlatPose): void {
+    const last = index === this.segments.length;
+    const part = last ? this.ending && { ...this.ending, start: this.endStart } : this.segments[index];
+    if (!part?.confused?.[dancer]) return;
+    const { start, clip } = part;
+    const sets = start + (part.timing?.[dancer] ?? 0);
+    const lost = between(musicBeat, sets - 1.15, sets - 0.4, sets - 0.1, sets + 0.85);
+    const lands = start + Math.max(clip.accent, clip.crux);
+    // A mistake takes over from the copying. The ending has none, and they hold it as they found it.
+    const mistake = last ? undefined : this.mistakes[index]?.[dancer];
+    const until = mistake ? Math.max(start + 0.5, Math.min(mistake.start, lands - 0.4)) : lands - 0.1;
+    const copying = last ? 0.8 * smooth(beat - start) : between(beat, start, start + 0.8, until, until + (mistake ? 0.4 : 0.8));
+    if (lost <= 0 && copying <= 0) return;
+    const hop = clip.hops.find((h) => beat > start + h.from && beat < start + h.to);
+    const air = hop ? Math.sin((Math.PI * (beat - start - hop.from)) / (hop.to - hop.from)) : 0;
+    applyConfusion(pose, lost, copying, whereToLook(this.spots, dancer, part.confused), air, musicBeat - start, dancer % 2 ? -1 : 1);
   }
 
   /** Bends the knees just enough, up to `most` degrees, to bring the hips down to a height, so nobody straightens up halfway through a fall. */

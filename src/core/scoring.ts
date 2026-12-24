@@ -1,7 +1,8 @@
+import type { Knowledge } from './knowledge';
 import { createRng, mixSeed, type Rng } from './rng';
 import { OUTCOMES, skillFor, type MoveRules, type MoveType, type Outcome, type Student } from './types';
 import { skillLevel } from './progression';
-import { expectedTimingShare, rollTiming, timingShare } from './timing';
+import { expectedTimingShare, rollTiming, timingShare, WORST_TIMING } from './timing';
 
 /** Share of a move's points each outcome keeps. */
 export const OUTCOME_SHARE: Record<Outcome, number> = { clean: 1, wobble: 0.7, stumble: 0.35, fall: 0 };
@@ -50,6 +51,11 @@ export function outcomeChances(level: number, difficulty: number): Record<Outcom
   return { clean, wobble: miss - fall - stumble, stumble, fall };
 }
 
+/** Someone who does not know a move dances it as if they were this many levels worse. */
+export const CONFUSED_LEVELS = 4;
+/** They also wait to see what the others do, so they are this many beats late: well beyond the worst timing of anyone who knows it. */
+export const CONFUSED_LATE: readonly [number, number] = [0.8, 0.95];
+
 export function rollOutcome(level: number, difficulty: number, rng: Rng): Outcome {
   const chances = outcomeChances(level, difficulty);
   let roll = rng();
@@ -70,6 +76,8 @@ export interface MoveResult {
   outcomes: Outcome[];
   /** Beats behind the music (positive) or ahead of it (negative), one per dancer. */
   timing: number[];
+  /** Who did not know the move, one per dancer. */
+  confused: boolean[];
   points: number[];
   /** The team's score for the move: the average dancer's points times the size multiplier. */
   total: number;
@@ -81,36 +89,62 @@ export interface PerformanceResult {
   moves: MoveResult[];
   /** How early or late each dancer hits the ending. It carries no points. */
   endingTiming: number[];
+  endingConfused: boolean[];
   score: number;
   /** The average dancer's points. The rest of the score is the bonus for team size. */
   average: number;
-  /** Points lost to poor timing, on top of any lost to mistakes. */
+  /** Points lost to poor timing by dancers who knew the move, on top of any lost to mistakes. */
   timingCost: number;
+  /** What not knowing the dance cost: the difference if the same dancers had known it, with the same dice. */
+  confusionCost: number;
   /** What the same routine would score with no mistakes and perfect timing. */
   perfectScore: number;
 }
 
 const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
 
-/** Decides the whole performance up front. The stage then plays back exactly this. */
-export function judgePerformance(routine: readonly MoveRules[], students: readonly Student[], seed: number): PerformanceResult {
+/**
+ * Decides the whole performance up front. The stage then plays back exactly this. `knowledge` says what each dancer
+ * knows of the dance. Without it they all know everything.
+ */
+export function judgePerformance(routine: readonly MoveRules[], students: readonly Student[], seed: number, knowledge?: readonly Knowledge[]): PerformanceResult {
   const rng = createRng(seed);
   // Timing has its own dice, so it never changes who wobbles, stumbles or falls.
   const timingRng = createRng(mixSeed(seed, 0x71e));
+  // So does confusion. Everyone still uses up their usual rolls, so nobody's confusion changes how anyone else does.
+  const confusedRng = createRng(mixSeed(seed, 0xc0f));
   const danced = new Map<string, number>();
   let previous: number[] = [];
   let timingCost = 0;
-  const moves = routine.map((move): MoveResult => {
+  let confusionCost = 0;
+  /** How late each dancer is, both as it happens and if they had known the dance. */
+  const rollLate = (lost: readonly boolean[]) => {
+    const known = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
+    const late = known.map((t, i) => {
+      const [least, most] = CONFUSED_LATE;
+      const wait = least + (most - least) * confusedRng();
+      return lost[i] ? wait : t;
+    });
+    previous = late.map((t) => Math.min(t, WORST_TIMING));
+    return { known, late };
+  };
+  const moves = routine.map((move, at): MoveResult => {
     const repeats = danced.get(move.id) ?? 0;
     danced.set(move.id, repeats + 1);
     const available = Math.round(movePoints(move.difficulty) * repeatShare(repeats));
-    const outcomes = students.map((s) => rollOutcome(skillLevel(s.xp[skillFor(move.type)]), move.difficulty, rng));
-    const timing = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
-    previous = timing;
+    const confused = students.map((_, i) => knowledge?.[i]?.moves[at] === false);
+    const rolls = students.map(() => rng());
+    const outcome = (i: number, lost: boolean) => {
+      const level = skillLevel(students[i].xp[skillFor(move.type)]);
+      return rollOutcome(lost ? level - CONFUSED_LEVELS : level, move.difficulty, () => rolls[i]);
+    };
+    const outcomes = students.map((_, i) => outcome(i, confused[i]));
+    const { known, late: timing } = rollLate(confused);
     const points = outcomes.map((o, i) => {
       const inTime = Math.round(available * OUTCOME_SHARE[o]);
       const kept = Math.round(available * OUTCOME_SHARE[o] * timingShare(timing[i]));
-      timingCost += inTime - kept;
+      if (confused[i]) confusionCost += Math.round(available * OUTCOME_SHARE[outcome(i, false)] * timingShare(known[i])) - kept;
+      else timingCost += inTime - kept;
       return kept;
     });
     return {
@@ -120,34 +154,40 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
       available,
       outcomes,
       timing,
+      confused,
       points,
       total: teamScore(sum(points), students.length),
     };
   });
-  const endingTiming = students.map((s, i) => rollTiming(skillLevel(s.xp.timing), previous[i] ?? 0, timingRng));
+  const endingConfused = students.map((_, i) => knowledge?.[i]?.ending === false);
+  const endingTiming = rollLate(endingConfused).late;
   return {
     seed,
     moves,
     endingTiming,
+    endingConfused,
     score: sum(moves.map((m) => m.total)),
     average: Math.round(sum(moves.map((m) => sum(m.points))) / Math.max(1, students.length)),
     timingCost: teamScore(timingCost, students.length),
+    confusionCost: Math.max(0, teamScore(confusionCost, students.length)),
     perfectScore: sum(moves.map((m) => teamScore(m.available * students.length, students.length))),
   };
 }
 
-/** Average score to expect from a routine. */
-export function likelyScore(routine: readonly MoveRules[], students: readonly Student[]): number {
+/** Average score to expect from a routine. Pass what each dancer knows of it to allow for confusion. */
+export function likelyScore(routine: readonly MoveRules[], students: readonly Student[], knowledge?: readonly Knowledge[]): number {
   const danced = new Map<string, number>();
   let total = 0;
-  for (const move of routine) {
+  routine.forEach((move, at) => {
     const repeats = danced.get(move.id) ?? 0;
     danced.set(move.id, repeats + 1);
-    for (const student of students) {
-      const chances = outcomeChances(skillLevel(student.xp[skillFor(move.type)]), move.difficulty);
+    students.forEach((student, i) => {
+      const lost = knowledge?.[i]?.moves[at] === false;
+      const level = skillLevel(student.xp[skillFor(move.type)]);
+      const chances = outcomeChances(lost ? level - CONFUSED_LEVELS : level, move.difficulty);
       const share = OUTCOMES.reduce((share, o) => share + chances[o] * OUTCOME_SHARE[o], 0);
-      total += movePoints(move.difficulty) * repeatShare(repeats) * share * expectedTimingShare(skillLevel(student.xp.timing));
-    }
-  }
+      total += movePoints(move.difficulty) * repeatShare(repeats) * share * (lost ? timingShare(CONFUSED_LATE[0]) : expectedTimingShare(skillLevel(student.xp.timing)));
+    });
+  });
   return teamScore(total, students.length);
 }

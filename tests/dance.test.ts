@@ -9,8 +9,9 @@ import { ENDING_HIT, ENDING_HOLD, ENDINGS, getEndingClip } from '../src/data/end
 import { getClip, getMove, MOVES } from '../src/data/moves';
 import { BODY } from '../src/dance/body';
 import { newSample, spotting } from '../src/dance/clip';
+import { whereToLook } from '../src/dance/confusion';
 import { COUNT_IN, Director, newPlacement, type Placement } from '../src/dance/director';
-import { formation, reach, rows } from '../src/dance/formation';
+import { formation, reach, rows, type Spot } from '../src/dance/formation';
 import { flatten, POSE_SIZE } from '../src/dance/pose';
 import { NEUTRAL } from '../src/dance/poses';
 import { Skeleton } from '../src/dance/skeleton';
@@ -479,6 +480,101 @@ describe('a full performance', () => {
       }
       expect(biggest, outcome).toBeGreaterThan(0.35);
     }
+  });
+});
+
+describe('a confused dancer', () => {
+  const late = 0.9;
+  const ALONE = [{ x: 0, z: 0 }];
+  /** One dancer who does not know the first move, then knows the second. */
+  const lost = (id: string, outcome: Outcome = 'clean', spots: readonly Spot[] = ALONE) =>
+    new Director(
+      [
+        { clip: getClip(id), outcomes: spots.map((_, i) => (i ? 'clean' : outcome)), timing: spots.map((_, i) => (i ? 0 : late)), confused: spots.map((_, i) => !i) },
+        { clip: getClip('soutenu'), timing: spots.map(() => 0), confused: spots.map(() => false) },
+      ],
+      spots,
+      { clip: getEndingClip(DEFAULT_ENDING), timing: spots.map((_, i) => (i ? 0 : late)), confused: spots.map((_, i) => !i) },
+    );
+  const apart = (a: Vector3[], b: Vector3[]) => Math.max(...a.map((p, i) => p.distanceTo(b[i])));
+
+  it.each(MOVES.map((m) => m.id))('is smooth, on the floor and never runs backwards in %s', (id) => {
+    for (const outcome of OUTCOMES) {
+      const director = lost(id, outcome);
+      expect(biggestStep(director, 0, 0, director.totalBeats), outcome).toBeLessThan(0.19);
+      for (let beat = 0; beat < director.totalBeats; beat += 0.05) {
+        expect(lowest(stand(director.place(0, beat, newPlacement()))), `${outcome} beat ${beat}`).toBeGreaterThan(-0.002);
+        const speed = (director.ownBeat(0, beat + 0.05) - director.ownBeat(0, beat)) / 0.05;
+        expect(speed).toBeGreaterThan(-1e-6);
+        expect(speed).toBeLessThan(2.4);
+      }
+    }
+  });
+
+  it.each(['pirouette', 'grand-jete', 'saute', 'charleston'])('stops and scratches their head before %s, unlike someone who is only late', (id) => {
+    const start = COUNT_IN;
+    const confused = lost(id);
+    const behind = new Director([{ clip: getClip(id), timing: [0.5] }], ALONE);
+    // Stands still on their own clock while the music goes on.
+    expect(confused.ownBeat(0, start + 0.85) - confused.ownBeat(0, start + 0.55)).toBeLessThan(0.01);
+    const at = (d: Director) => points(stand(d.place(0, start + 0.65, newPlacement())));
+    expect(apart(at(confused), at(behind))).toBeGreaterThan(0.35);
+    const body = stand(confused.place(0, start + 0.65, newPlacement()));
+    const heights = body.arms.map((a) => new Vector3().setFromMatrixPosition(a.wrist.matrixWorld).y);
+    const neck = new Vector3().setFromMatrixPosition(body.neck.matrixWorld).y;
+    expect(Math.max(...heights)).toBeGreaterThan(neck);
+    expect(Math.min(...heights)).toBeLessThan(neck);
+    expect(confused.isConfused(0, start + 0.65)).toBe(true);
+    expect(confused.isConfused(0, confused.segments[1].start + 1.5)).toBe(false);
+    expect(behind.isConfused(0, start + 0.65)).toBe(false);
+  });
+
+  it.each(ENDINGS.map((e) => e.id))('reaches %s late, and holds it', (id) => {
+    const director = new Director([{ clip: getClip('saute') }], ALONE, { clip: getEndingClip(id), timing: [late], confused: [true] });
+    expect(biggestStep(director, 0, 0, director.totalBeats)).toBeLessThan(SMOOTH);
+    expect(director.ownBeat(0, director.hitBeat + late)).toBeCloseTo(director.hitBeat, 6);
+    expect(director.isConfused(0, director.endStart + 0.6)).toBe(true);
+  });
+
+  it('looks to the nearest who knows the move, or about them when alone', () => {
+    const three = [{ x: -3, z: 0 }, { x: 0, z: 0 }, { x: 3, z: 0 }];
+    expect(whereToLook(three, 1, [false, true, true])).toBe(-90);
+    expect(whereToLook(three, 1, [true, true, false])).toBe(90);
+    expect(whereToLook(three, 0, [true, true, false])).toBe(90);
+    expect(whereToLook(three, 0, [true, true, true])).toBe(90);
+    expect(whereToLook(ALONE, 0, [true])).toBeNull();
+  });
+
+  it('never changes how the others dance', () => {
+    const spots = formation(3);
+    const usual = new Director([{ clip: getClip('pirouette') }, { clip: getClip('soutenu') }], spots, { clip: getEndingClip(DEFAULT_ENDING) });
+    const now = lost('pirouette', 'stumble', spots);
+    for (let beat = 0; beat < usual.totalBeats; beat += 0.25) for (const d of [1, 2]) expect(now.place(d, beat, newPlacement())).toEqual(usual.place(d, beat, newPlacement()));
+  });
+
+  it.each([2, 4, 7, 10])('never bumps into the rest of a group of %i, whoever is lost', (size) => {
+    const spots = formation(size);
+    let closest = Infinity;
+    for (let seed = 0; seed < 6; seed++) {
+      const rng = createRng(seed + size * 31);
+      const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+      // The whole group in half of them.
+      const who = spots.map(() => seed % 2 === 0 || rng() < 0.4);
+      const steps = Array.from({ length: 8 }, () => {
+        const confused = who.map((w) => w && (seed % 2 === 0 || rng() < 0.7));
+        return { clip: getClip(pick(MOVES).id), outcomes: spots.map(() => pick(OUTCOMES)), confused, timing: confused.map((c) => (c ? 0.8 + 0.15 * rng() : (rng() - 0.5) * 0.8)) };
+      });
+      const director = new Director(steps, spots, { clip: getEndingClip(ENDINGS[seed % ENDINGS.length].id), timing: who.map((w) => (w ? late : 0)), confused: who }, seed);
+      const out = newPlacement();
+      for (let beat = 0; beat <= director.totalBeats; beat += 0.2) {
+        const bodies = spots.map((_, i) => ({ points: points(stand(director.place(i, beat, out))), x: out.x, z: out.z }));
+        bodies.forEach((a, i) => bodies.slice(0, i).forEach((b) => {
+          if (Math.hypot(a.x - b.x, a.z - b.z) > 2.4) return;
+          for (const p of a.points) for (const q of b.points) closest = Math.min(closest, p.distanceTo(q));
+        }));
+      }
+    }
+    expect(closest).toBeGreaterThan(0.2);
   });
 });
 

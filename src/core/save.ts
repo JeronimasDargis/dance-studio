@@ -1,5 +1,7 @@
 import { findProfile, STUDENTS } from '../data/students';
 import { MAIN, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, type Group } from './groups';
+import type { Attendance, Register } from './attendance';
+import { learn, type KnownDance } from './knowledge';
 import { cleanName } from './names';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
@@ -8,7 +10,7 @@ import { mendPlaces } from './team';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, and one with no groups has only the main group. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, one with no groups has only the main group, and in one with no dances everyone knows the current and saved routines, which is how it was before they had to be rehearsed. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -29,6 +31,10 @@ export function newGame(seed: number): GameState {
     seed: seed >>> 0,
     competitionsDanced: 0,
     rehearsalsDanced: 0,
+    rehearsalsFinished: 0,
+    dances: [],
+    attendance: {},
+    register: null,
   };
 }
 
@@ -109,19 +115,47 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
     if (taken || groups.length >= MAX_GROUPS || nameProblem({ ...fresh, groups }, name)) continue;
     groups.push({ id, name, lineUp: mendPlaces(students, entry.lineUp), ...readWork(entry) });
   }
+  const present = students.map((s) => s.id);
+  // Before there was a line-up, the team was everyone.
+  const lineUp = mendPlaces(students, Array.isArray(raw.lineUp) ? raw.lineUp : present);
+  const work = readWork(raw);
+  const known = (list: unknown) => (Array.isArray(list) ? present.filter((id) => list.includes(id)) : []);
+  let dances: KnownDance[] = [];
+  if (Array.isArray(raw.dances)) {
+    for (const entry of raw.dances.filter(isObject)) dances = learn(dances, { moves: readMoves(entry.moves), ending: readEnding(entry.ending) }, known(entry.by));
+  } else {
+    // Before dances had to be rehearsed, everyone knew every routine.
+    for (const { moves, ending } of savedRoutines) dances = learn(dances, { moves, ending }, present);
+    for (const { routine, ending } of [work, ...groups]) dances = learn(dances, { moves: routine, ending }, present);
+  }
+  const attendance: Record<string, Attendance> = {};
+  for (const id of present) {
+    const saved = isObject(raw.attendance) ? raw.attendance[id] : undefined;
+    if (isObject(saved)) attendance[id] = { attended: count(saved.attended, 0), missed: count(saved.missed, 0) };
+  }
+  const readRegister = (saved: unknown): Register | null => {
+    const members = isObject(saved) ? (saved.group === MAIN ? lineUp : groups.find((g) => g.id === saved.group)?.lineUp) : undefined;
+    if (!isObject(saved) || !members) return null;
+    const away = Array.isArray(saved.away) ? members.filter((id) => (saved.away as unknown[]).includes(id)) : [];
+    const marks = isObject(saved.marks) ? Object.entries(saved.marks).filter((m): m is [string, 'here' | 'away'] => members.includes(m[0]) && (m[1] === 'here' || m[1] === 'away')) : [];
+    return away.length < members.length ? { group: saved.group as string, away, marks: Object.fromEntries(marks) } : null;
+  };
   return {
     money: count(raw.money, fresh.money),
     students,
-    // Before there was a line-up, the team was everyone.
-    lineUp: mendPlaces(students, Array.isArray(raw.lineUp) ? raw.lineUp : students.map((s) => s.id)),
+    lineUp,
     groups,
     active: groups.find((g) => g.id === raw.active)?.id ?? MAIN,
     recruitsMet: count(raw.recruitsMet, 0, 999_999),
-    ...readWork(raw),
+    ...work,
     savedRoutines,
     medals,
     seed: fresh.seed,
     competitionsDanced: count(raw.competitionsDanced, 0),
     rehearsalsDanced: count(raw.rehearsalsDanced, 0),
+    rehearsalsFinished: count(raw.rehearsalsFinished, 0),
+    dances,
+    attendance,
+    register: readRegister(raw.register),
   };
 }

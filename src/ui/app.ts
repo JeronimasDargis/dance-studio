@@ -12,7 +12,10 @@ export interface App {
   /** Calls back every frame, with seconds since the last one, until the screen changes. */
   animate(frame: (seconds: number) => void): void;
   show(screen: ScreenName): void;
+  /** Opens the register for the active group's next rehearsal. */
   rehearse(): void;
+  /** Starts the rehearsal, once the register is right. */
+  startRehearsal(): void;
   compete(competitionIndex: number): void;
 }
 

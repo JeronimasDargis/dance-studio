@@ -1,6 +1,6 @@
 # Dance Studio
 
-A browser game. You own a dance studio that opens with four students and can grow to fifteen. Sort them into groups of up to ten that compete on their own, choose who stands where, put moves in order to make a routine, pick a pose to finish on, watch the group dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
+A browser game. You own a dance studio that opens with four students and can grow to fifteen. Sort them into groups of up to ten that compete on their own, choose who stands where, put moves in order to make a routine, pick a pose to finish on, take the register and rehearse it until everyone knows it, watch the group dance it together, enter competitions, and spend the prize money on training so they make fewer mistakes and keep better time.
 
 Everything runs in the browser. There is no server, and progress is saved in the browser's local storage.
 
@@ -21,7 +21,7 @@ Then open the address it prints, usually http://localhost:5173.
 | `npm run typecheck` | Type check |
 | `npm run build` | Type check, then build into `dist/` |
 | `npm run preview` | Serve the built game |
-| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game`, `-- stuck`, `-- steps`, `-- team`, `-- groups` or `-- studio` for one part |
+| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game`, `-- stuck`, `-- steps`, `-- team`, `-- groups`, `-- studio` or `-- rehearsals` for one part |
 
 ## How scoring works
 
@@ -32,14 +32,15 @@ The rules are pure functions in `src/core`, with a seeded random source, so the 
 3. **Mistakes.** Each dancer rolls separately for each move. A move is comfortable at skill level `2 × difficulty`. At that level a dancer has about a 78% chance of a clean go. Below it the chance drops quickly and falls become likelier. No one is ever better than 98%.
 4. **What a mistake costs.** A wobble keeps 70% of the points, a stumble 35%, a fall nothing.
 5. **Timing.** Each dancer also rolls for how early or late they are on each move. A beginner can be up to half a beat out, a level 20 dancer about a hundredth of a second. Within a tenth of a beat costs nothing; half a beat out costs 40% of the move's points. Timing has its own dice, so the roll never decides who wobbles or falls.
-6. **Group size.** The score is the average dancer's points times a size bonus (see below). Only the group that performs counts. Four dancers is exactly ×4, the sum of their points.
-7. **Medals.** The score is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
+6. **Knowing the dance.** Someone who has not learned a move dances it as if they were four levels worse, and 0.8 to 0.95 of a beat late (see [Learning a dance](#learning-a-dance)). Whoever knows the dance is not affected.
+7. **Group size.** The score is the average dancer's points times a size bonus (see below). Only the group that performs counts. Four dancers is exactly ×4, the sum of their points.
+8. **Medals.** The score is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
 
 Only medals pay. Without one a team earns no money, but everyone still gains experience, and the first competition is free to enter, so no studio can get stuck.
 
 After a competition every dancer who performed earns `(2 + difficulty) × competition factor` experience for each move, in that move's skill, and a third of the total in timing. Steps put all of theirs into timing. A fall earns half. Prize money buys training classes, each worth 60 experience in one skill for one student. Skills go from level 1 to 20.
 
-Rehearsals are free, cost nothing and earn nothing. They use different dice from competitions, so a good rehearsal is not a promise.
+Rehearsals are free and earn no money or experience. They teach the dance. They use different dice from competitions, so a good rehearsal is not a promise.
 
 To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
 
@@ -91,6 +92,31 @@ Each group has its own line-up. It is used in every rehearsal and competition an
 
 Position is only for looks. `lineUp` in the game state is a list of ids by place, kept apart from `students`, whose order the dice follow. The same performance therefore gives each dancer the same result wherever they stand. `src/ui/lineUp.ts` draws the plan.
 
+## Learning a dance
+
+A group learns a dance by rehearsing it to the end. Whoever is there then knows it. Whoever is away does not, until they come to a later rehearsal of it. Stopping early teaches nobody, and competing never teaches a dance.
+
+Knowledge belongs to the dancer, so it goes with them to any group that dances the same routine. A dance is its moves in order and its ending. Music, places and names make no difference. When a routine changes, each dancer is compared with the closest dance they have learned, and only moves that are new or have been put somewhere else are unfamiliar. New hires know nothing. `src/core/knowledge.ts` has the rules.
+
+The Choreography, Competitions and register screens show who has something to learn. A group can compete without knowing its dance, but the game asks first and shows the likely score both ways.
+
+### The register
+
+Every rehearsal starts with the register. Call a name, and a dancer who is there puts a hand up and answers. Then mark them here or away, or fill in the rest with one click. By keyboard, Enter calls, H and A mark, and the arrow keys move through the list. A wrong mark is pointed out before the rehearsal starts and costs nothing. It never changes who is really there. Each dancer's card on the Studio screen shows how many rehearsals they came to.
+
+| Dancers | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| One away | never | 12% | 18% | 24% | 30% | 30% | 30% | 30% | 30% | 30% |
+| Two away | never | never | never | 5% | 6% | 7% | 8% | 10% | 11% | 12% |
+
+Who is away follows from the game's seed and the number of rehearsals finished, so loading the game again, putting a rehearsal off or stopping it early never changes it. The register and its marks are saved until the rehearsal has been danced to the end. Everyone turns up to competitions. `src/core/attendance.ts` has the rules.
+
+### Confused on stage
+
+A dancer who does not know a move stops, scratches their head and looks to the nearest person who does, then copies them late and by halves. Someone on their own looks about and at their feet. The label is blue and says "confused", and the results mark those moves with a question mark. The movement is in `src/dance/confusion.ts` and goes on top of any move, so new moves need nothing extra. See it at `/gallery.html?move=pirouette&confused=1`, and add `&team=3` to see it beside two who know the move.
+
+One in four not knowing the dance costs about 14% of the score, and a whole group that does not know it loses more than half. A player who rehearses each new dance once wins the final after about 31 competitions, one who repeats it until everyone knows it after 30, and one who never rehearses does not win it within 150. `npm run balance -- rehearsals` prints the figures.
+
 ## Tricks and steps
 
 Turns, leaps and jumps are tricks. Each has its own skill, and judges want at least one of each. Steps are grounded jazz for linking them, such as a grapevine or a Charleston. They use the timing skill, are easy (difficulty 1 to 3) and score by the same formula, so they are worth less than a hard trick. Judges never ask for one.
@@ -105,7 +131,7 @@ Every routine finishes on one of five poses, chosen below the moves. It does not
 
 ## Saved routines
 
-All groups share the saved routines. Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. A saved routine keeps its ending and music. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from every earlier version still load. Routines from before endings get jazz hands, those from before there was a choice of music get jazz, and saves from before hiring keep their four dancers, and in saves from before timing each dancer starts at 75% of their average experience in the other skills.
+All groups share the saved routines. Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. A saved routine keeps its ending and music. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from every earlier version still load. Routines from before endings get jazz hands, those from before there was a choice of music get jazz, and saves from before hiring keep their four dancers, in saves from before timing each dancer starts at 75% of their average experience in the other skills, and in saves from before the register everyone knows the current and saved routines.
 
 ## Music
 
@@ -180,9 +206,9 @@ To add an ending, add an entry to `src/data/endings.ts`. It must arrive on `ENDI
 
 | Folder | Contents |
 | --- | --- |
-| `src/core` | Rules: scoring, mistakes, timing, progression, the team and its groups, routine editing, saving |
+| `src/core` | Rules: scoring, mistakes, timing, progression, the team and its groups, who knows which dance, attendance, routine editing, saving |
 | `src/data` | Moves, endings, students, competitions |
-| `src/dance` | Poses, skeleton, keyframe playback, mistakes, and who is where on each beat |
+| `src/dance` | Poses, skeleton, keyframe playback, mistakes, confusion, and who is where on each beat |
 | `src/music` | The tracks, the instruments, playback and the shared clock |
 | `src/stage` | Three.js: figures, scenery, camera |
 | `src/ui` | Screens and styles |

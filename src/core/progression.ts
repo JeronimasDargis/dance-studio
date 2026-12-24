@@ -1,4 +1,6 @@
+import type { Attendance, Register } from './attendance';
 import { dancersIn, type Group, type GroupWork } from './groups';
+import type { KnownDance } from './knowledge';
 import type { PerformanceResult } from './scoring';
 import { SKILLS, TRICK_TYPES, type Competition, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
@@ -96,7 +98,16 @@ export interface GameState extends GroupWork {
   /** Base for all random rolls, fixed when the studio opens. */
   seed: number;
   competitionsDanced: number;
+  /** Rehearsals started, which sets their dice. */
   rehearsalsDanced: number;
+  /** Rehearsals danced to the end, which sets who is away from the next one. */
+  rehearsalsFinished: number;
+  /** Every dance that has been rehearsed, and who knows it. */
+  dances: KnownDance[];
+  /** By dancer. Anyone not here has had no rehearsals yet. */
+  attendance: Record<string, Attendance>;
+  /** The register for a rehearsal that has not been danced to the end yet. */
+  register: Register | null;
 }
 
 /** Buys one class. Returns the same state if it cannot be bought. */

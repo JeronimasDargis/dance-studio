@@ -4,39 +4,46 @@
  *   ?move=pirouette      one move            ?type=leap       one group (or type=ending)
  *   ?frames=12           frames per move     ?outcome=fall    show a mistake
  *   ?seed=3              vary how it goes wrong, or outcome=all to compare every kind
+ *   ?confused=1          dance it without knowing it. Add team=3 to see them copy the others
  */
 import { OUTCOMES, type Outcome } from '../src/core/types';
 import { ENDINGS, getEndingClip } from '../src/data/endings';
 import { getClip, MOVES } from '../src/data/moves';
 import { STUDENTS } from '../src/data/students';
 import { COUNT_IN, Director, newPlacement } from '../src/dance/director';
+import { formation } from '../src/dance/formation';
 import { Stage } from '../src/stage/stage';
 
 const query = new URLSearchParams(location.search);
 const frames = Number(query.get('frames') ?? 10);
 const size = Number(query.get('size') ?? 170);
 const outcome = (query.get('outcome') ?? 'clean') as Outcome;
-const extra = outcome === 'clean' ? 0 : 1.6;
+const confused = query.has('confused');
+const extra = outcome === 'clean' && !confused ? 0 : 1.6;
+/** How many dance it together. The one in the middle is the one who is confused. */
+const team = Number(query.get('team') ?? 1);
+const lost = Array.from({ length: team }, (_, i) => confused && i === Math.floor(team / 2));
+const timing = lost.map((l) => (l ? 0.9 : 0));
 
 const box = document.createElement('div');
 box.style.cssText = `position:absolute;left:-9999px;width:${size}px;height:${size * 1.1}px`;
 document.body.append(box);
 const stage = new Stage();
 stage.mount(box);
-stage.setCast([STUDENTS[Number(query.get('dancer') ?? 2)]]);
+stage.setCast(lost.map((_, i) => STUDENTS[(Number(query.get('dancer') ?? 2) + i) % STUDENTS.length]));
 const placement = newPlacement();
 
 const wanted = (id: string, type: string) => (query.get('move') ?? id) === id && (query.get('type') ?? type) === type;
-const spot = [{ x: 0, z: 0 }];
+const spot = team > 1 ? formation(team) : [{ x: 0, z: 0 }];
 
 for (const move of MOVES) {
   if (!wanted(move.id, move.type)) continue;
   for (const o of query.get('outcome') === 'all' ? OUTCOMES : [outcome]) {
-    strip(`${move.name} (${move.type}, ${move.difficulty}, ${o})`, new Director([{ clip: getClip(move.id), outcomes: [o] }], spot, undefined, Number(query.get('seed') ?? 1)), move.beats - 0.5 + extra);
+    strip(`${move.name} (${move.type}, ${move.difficulty}, ${o})`, new Director([{ clip: getClip(move.id), outcomes: lost.map((l, i) => (l || i === 0 && !confused ? o : 'clean')), timing, confused: lost }], spot, undefined, Number(query.get('seed') ?? 1)), move.beats - 0.5 + extra);
   }
 }
 for (const ending of ENDINGS) {
-  if (wanted(ending.id, 'ending')) strip(`${ending.name} (ending)`, new Director([], spot, { clip: getEndingClip(ending.id) }), 5);
+  if (wanted(ending.id, 'ending')) strip(`${ending.name} (ending)`, new Director([], spot, { clip: getEndingClip(ending.id), timing, confused: lost }), confused ? 6.5 : 5);
 }
 
 function strip(title: string, director: Director, until: number): void {
@@ -46,9 +53,9 @@ function strip(title: string, director: Director, until: number): void {
     const from = Number(query.get('from') ?? 0.4);
     const to = Number(query.get('to') ?? until);
     const beat = from + ((to - from) * i) / Math.max(1, frames - 1);
-    director.place(0, COUNT_IN + beat, placement);
-    stage.place(0, placement);
-    stage.render({ x: placement.x, y: 1.05, width: 2.5, height: 2.75, from: 1.5 });
+    lost.forEach((_, d) => stage.place(d, director.place(d, COUNT_IN + beat, placement)));
+    if (team > 1) stage.render({ x: director.centreAt(COUNT_IN + beat), y: 1.05, width: 5.5, height: 3, from: 1.5 });
+    else stage.render({ x: placement.x, y: 1.05, width: 2.5, height: 2.75, from: 1.5 });
     const cell = document.createElement('div');
     cell.innerHTML = `<small>${beat.toFixed(2)}</small>`;
     const copy = document.createElement('canvas');
