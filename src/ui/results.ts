@@ -1,6 +1,7 @@
 import { skillLevel, type CompetitionReward, type GameState } from '../core/progression';
 import { sizeMultiplier, type PerformanceResult } from '../core/scoring';
-import { teamProfiles } from '../core/team';
+import { activeGroup, dancersIn } from '../core/groups';
+import { profiles } from '../core/team';
 import { timingGrade } from '../core/timing';
 import { OUTCOMES, SKILLS, type Outcome } from '../core/types';
 import type { StudentProfile } from '../data/students';
@@ -19,12 +20,13 @@ export interface Settled {
 
 /** Results of a competition, or of a rehearsal when nothing was settled. */
 export function resultsScreen(app: App, result: PerformanceResult, settled: Settled | null): Screen {
-  const team = teamProfiles(settled?.before ?? app.state);
+  const team = profiles(dancersIn(settled?.before ?? app.state));
+  const { name } = activeGroup(app.state);
   return {
     element: h(
       'main',
       { class: 'results' },
-      settled ? competitionHead(result, settled, team.length) : rehearsalHead(result, team.length),
+      settled ? competitionHead(result, settled, team.length, name) : rehearsalHead(result, team.length, name),
       h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key()),
       h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), timingTable(result, team)),
       settled && h('section', { class: 'panel', 'aria-labelledby': 'xp-title' }, h('h2', { id: 'xp-title' }, 'Experience earned'), xpTable(settled, team)),
@@ -45,15 +47,15 @@ function makeUp({ score, average }: PerformanceResult, size: number): HTMLElemen
   return h('dl', { class: 'make-up' }, part('Average dancer', points(average)), part(`Bonus for ${plural(size, 'dancer')} (×${sizeMultiplier(size)})`, `+${points(score - average)}`), part('Score', points(score)));
 }
 
-function rehearsalHead(result: PerformanceResult, size: number): HTMLElement {
+function rehearsalHead(result: PerformanceResult, size: number, group: string): HTMLElement {
   return h(
     'header',
     { class: 'results-head' },
-    h('div', {}, h('p', { class: 'results-place' }, 'Rehearsal'), h('h1', {}, `${points(result.score)} points`), makeUp(result, size), h('p', {}, `A clean run would score ${points(result.perfectScore)}. Rehearsals earn no money or experience.`)),
+    h('div', {}, h('p', { class: 'results-place' }, `Rehearsal: ${group}`), h('h1', {}, `${points(result.score)} points`), makeUp(result, size), h('p', {}, `A clean run would score ${points(result.perfectScore)}. Rehearsals earn no money or experience.`)),
   );
 }
 
-function competitionHead(result: PerformanceResult, { venue, reward }: Settled, size: number): HTMLElement {
+function competitionHead(result: PerformanceResult, { venue, reward }: Settled, size: number, group: string): HTMLElement {
   const { medal } = reward;
   const next = COMPETITIONS[COMPETITIONS.indexOf(venue) + 1];
   const top = venue.targets.gold * 1.15;
@@ -66,7 +68,7 @@ function competitionHead(result: PerformanceResult, { venue, reward }: Settled, 
     h(
       'div',
       {},
-      h('p', { class: 'results-place' }, venue.name),
+      h('p', { class: 'results-place' }, `${venue.name}: ${group}`),
       h('h1', {}, medal ? `${MEDAL_NAMES[medal]} with ${points(result.score)} points` : `${points(result.score)} points, no medal this time`),
       makeUp(result, size),
       h(
@@ -83,7 +85,7 @@ function competitionHead(result: PerformanceResult, { venue, reward }: Settled, 
       reward.entryFee > 0 && h('div', {}, h('dt', {}, 'Entry fee'), h('dd', {}, money(-reward.entryFee))),
       h('div', { class: 'total' }, h('dt', {}, profit >= 0 ? 'Earned' : 'Spent'), h('dd', {}, money(Math.abs(profit)))),
     ),
-    !medal && h('p', { class: 'learned' }, 'Only medals pay, but everyone learned from it. See the experience below.'),
+    !medal && h('p', { class: 'learned' }, 'Only medals pay, but everyone who danced learned from it. See the experience below.'),
     reward.unlockedNext && next && h('p', { class: 'unlocked' }, `The ${next.name} is now open to you.`),
     !next && medal === 'gold' && h('p', { class: 'unlocked' }, 'You have won the biggest prize in dance. Take a bow!'),
   );
@@ -168,13 +170,14 @@ function timingTable(result: PerformanceResult, team: readonly StudentProfile[])
 
 function xpTable({ reward, before }: Settled, team: readonly StudentProfile[]): HTMLElement {
   let raised = 0;
+  const danced = dancersIn(before);
   const rows = team.map((s, i) =>
     h(
       'tr',
       {},
       h('th', { scope: 'row' }, s.name),
       SKILLS.map((type) => {
-        const was = before.students[i].xp[type];
+        const was = danced[i].xp[type];
         const from = Math.floor(skillLevel(was));
         const to = Math.floor(skillLevel(was + reward.xp[i][type]));
         raised += to - from;

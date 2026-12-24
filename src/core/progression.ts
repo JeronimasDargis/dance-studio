@@ -1,3 +1,4 @@
+import { dancersIn, type Group, type GroupWork } from './groups';
 import type { PerformanceResult } from './scoring';
 import { SKILLS, TRICK_TYPES, type Competition, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
@@ -78,22 +79,17 @@ export interface SavedRoutine {
   track: string;
 }
 
-export interface GameState {
+/** The studio. Its own line-up, routine and music are the main group's, which always has the whole team in it. */
+export interface GameState extends GroupWork {
   money: number;
-  /** The team, in the order they joined. Everyone performs. The dice follow this order, so where people stand never matters to them. */
+  /** The team, in the order they joined. The dice follow this order, so where people stand never matters to them. */
   students: Student[];
-  /** Who stands in each place on stage, by id, from the audience's left. */
-  lineUp: string[];
+  /** The sub-groups. One can be left with nobody in it when its last dancer leaves the studio. */
+  groups: Group[];
+  /** Id of the group being worked on, which is the one that performs. */
+  active: string;
   /** How many people have come looking for a place so far, so nobody who left comes back. */
   recruitsMet: number;
-  /** The routine being worked on: move ids, in order. */
-  routine: string[];
-  /** The pose the routine finishes on: an ending id. */
-  ending: string;
-  /** The music the routine is danced to: a track id. Style only, with no effect on the score. */
-  track: string;
-  /** Name of the saved routine being worked on, or null if it has never been saved. */
-  routineName: string | null;
   savedRoutines: SavedRoutine[];
   /** Best medal so far at each competition. */
   medals: Record<string, Medal>;
@@ -139,12 +135,15 @@ export interface CompetitionReward {
   medal: Medal | null;
   prize: number;
   entryFee: number;
-  /** One per dancer, in student order. */
+  /** One for each dancer who performed, in the order they joined. */
   xp: SkillXp[];
   unlockedNext: boolean;
 }
 
-/** Works out the fee, prize, experience and medal together, so they are saved in one go. */
+/**
+ * Works out the fee, prize, experience and medal together, so they are saved in one go. The result is the active
+ * group's, so only they learn from it. The rest belongs to the studio.
+ */
 export function settleCompetition(
   state: GameState,
   competition: Competition,
@@ -152,7 +151,8 @@ export function settleCompetition(
 ): { state: GameState; reward: CompetitionReward } {
   const medal = medalFor(result.score, competition);
   const prize = medal ? competition.prizes[medal] : 0;
-  const xp = state.students.map((_, i) => xpEarned(result, i, competition.xpFactor));
+  const danced = dancersIn(state);
+  const xp = danced.map((_, i) => xpEarned(result, i, competition.xpFactor));
   const previous = state.medals[competition.id];
   const better = medal && (!previous || MEDAL_RANK[medal] > MEDAL_RANK[previous]);
   return {
@@ -161,10 +161,10 @@ export function settleCompetition(
       money: state.money - competition.entryFee + prize,
       competitionsDanced: state.competitionsDanced + 1,
       medals: better ? { ...state.medals, [competition.id]: medal } : state.medals,
-      students: state.students.map((s, i) => ({
-        ...s,
-        xp: Object.fromEntries(SKILLS.map((skill) => [skill, addXp(s.xp[skill], xp[i]![skill])])) as SkillXp,
-      })),
+      students: state.students.map((s) => {
+        const earned = xp[danced.indexOf(s)];
+        return earned ? { ...s, xp: Object.fromEntries(SKILLS.map((skill) => [skill, addXp(s.xp[skill], earned[skill])])) as SkillXp } : s;
+      }),
     },
     reward: { medal, prize, entryFee: competition.entryFee, xp, unlockedNext: medal !== null && !previous },
   };

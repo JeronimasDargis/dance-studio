@@ -1,6 +1,7 @@
 import type { PerformanceResult } from '../core/scoring';
 import { timingGrade } from '../core/timing';
-import { teamProfiles, whoStandsWhere } from '../core/team';
+import { activeGroup, dancersIn } from '../core/groups';
+import { profiles, whoStandsWhere } from '../core/team';
 import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
@@ -35,7 +36,7 @@ export function performanceScreen(app: App, show: Show): Screen {
   // so neighbours tip opposite ways when they fall, whoever they are.
   const order = whoStandsWhere(app.state);
   const placed = <T>(list: readonly T[]) => order.map((i) => list[i]);
-  const team = placed(teamProfiles(app.state));
+  const team = placed(profiles(dancersIn(app.state)));
   const moves = result.moves.map((m) => ({ ...m, outcomes: placed(m.outcomes), timing: placed(m.timing) }));
   const endingTiming = placed(result.endingTiming);
   const spots = formation(team.length);
@@ -89,7 +90,7 @@ export function performanceScreen(app: App, show: Show): Screen {
     'main',
     { class: `show ${show.backdrop ? 'theatre' : 'rehearsal'}` },
     view,
-    h('div', { class: 'show-title' }, h('h1', {}, show.title), show.backdrop ? null : h('p', {}, 'Free practice. Nothing at stake.')),
+    h('div', { class: 'show-title' }, h('h1', {}, show.title), h('p', {}, h('b', {}, activeGroup(app.state).name), show.backdrop ? null : '. Free practice, nothing at stake.')),
     h('div', { class: 'score' }, h('span', { class: 'score-label' }, 'Score'), score, gain, meter),
     h(
       'div',

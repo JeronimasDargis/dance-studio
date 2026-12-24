@@ -1,9 +1,8 @@
+import { activeGroup, dancersIn } from '../core/groups';
 import { MAX_LEVEL, skillLevel, train, trainingCost } from '../core/progression';
-import { hasRoom } from '../core/routine';
-import { likelyScore, sizeMultiplier } from '../core/scoring';
-import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, teamProfiles, whoStandsWhere, withNext, withNextTrained } from '../core/team';
-import { SKILLS, TRICK_TYPES, type Skill, type Student } from '../core/types';
-import { getMove, MOVES, typeOf } from '../data/moves';
+import { sizeMultiplier } from '../core/scoring';
+import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, profiles, whoStandsWhere, withNext, withNextTrained } from '../core/team';
+import { SKILLS, type Skill, type Student } from '../core/types';
 import { getProfile } from '../data/students';
 import { idle, newPlacement } from '../dance/director';
 import { formation, type Spot } from '../dance/formation';
@@ -11,13 +10,10 @@ import { smooth } from '../dance/pose';
 import { floorHeight } from '../dance/skeleton';
 import type { App, Screen } from './app';
 import { announce, h, money, plural, points, refill } from './dom';
+import { groupBar } from './groups';
 import { SKILL_NAMES } from './labels';
+import { likelyWith } from './likely';
 import { lineUpPanel } from './lineUp';
-
-/** Stands in for the player's routine until they make one: the easiest moves that fill every place. */
-const SIMPLE_ROUTINE = [...MOVES]
-  .sort((a, b) => a.difficulty - b.difficulty || TRICK_TYPES.indexOf(a.type as never) - TRICK_TYPES.indexOf(b.type as never))
-  .reduce<typeof MOVES[number][]>((routine, move) => (hasRoom(routine.map((m) => m.id), move.type, typeOf) ? [...routine, move] : routine), []);
 
 /** More than this and the names get smaller and the camera looks from higher up, to keep the rows apart. */
 const FEW = 5;
@@ -25,7 +21,7 @@ const FEW = 5;
 const WALK = 0.7;
 
 export function studioScreen(app: App): Screen {
-  let team = teamProfiles(app.state);
+  let team = profiles(dancersIn(app.state));
   let tags: HTMLElement[] = [];
   /** Where each dancer is walking from and to, in team order. */
   let walks: { from: Spot; to: Spot; round: number }[] = [];
@@ -34,16 +30,22 @@ export function studioScreen(app: App): Screen {
   let leaving: string | null = null;
 
   const names = h('div', {});
-  const room = h('div', { class: 'studio-view' }, names);
+  const nobody = h('div', { class: 'nobody' });
+  const room = h('div', { class: 'studio-view' }, names, nobody);
   const cards = h('ul', { class: 'students', on: { keydown: moveBetweenClasses } });
   const joining = h('section', { class: 'joining', 'aria-labelledby': 'joining-title' });
   const heading = h('h2', { id: 'students-title' });
   const lineUpPlan = lineUpPanel(app, () => walk());
+  const groups = groupBar(app, 'On the floor', () => {
+    lineUp();
+    draw();
+  });
   const element = h(
     'main',
     { class: 'studio' },
-    // Focus lands here, so Tab goes to the line-up first.
+    // Focus lands here, so Tab goes to the groups and the line-up first.
     h('h1', { class: 'sr-only' }, 'Studio'),
+    groups.element,
     h('div', { class: 'studio-top' }, room, lineUpPlan.element),
     h(
       'section',
@@ -67,7 +69,7 @@ export function studioScreen(app: App): Screen {
     app.update(hire(before));
     if (app.state === before) return;
     const { students } = app.state;
-    announce(`${getProfile(students.at(-1)!.id).name} joined. You have ${plural(students.length, 'dancer')} and ${money(app.state.money)} left.`);
+    announce(`${getProfile(students.at(-1)!.id).name} joined${app.state.groups.length ? ' the main group' : ''}. You have ${plural(students.length, 'dancer')} and ${money(app.state.money)} left.`);
     lineUp();
     // The hire button goes once the team is full, so give the focus somewhere to land.
     draw(students.length >= MAX_TEAM ? `remove-${students.at(-1)!.id}` : undefined);
@@ -86,12 +88,14 @@ export function studioScreen(app: App): Screen {
     draw(`remove-${students[Math.min(at, students.length - 1)].id}`);
   };
 
-  const likely = (students: readonly Student[]) => likelyScore(app.state.routine.length ? app.state.routine.map(getMove) : SIMPLE_ROUTINE, students);
-  const withRoutine = () => (app.state.routine.length ? 'With your current routine' : 'With a simple routine');
+  // Hiring and leaving are about the whole team, so these go by the main group's routine whoever is on the floor.
+  const likely = (students: readonly Student[]) => likelyWith(app.state.routine, students);
+  const withRoutine = () => (!app.state.routine.length ? 'With a simple routine' : app.state.groups.length ? "With the main group's routine" : 'With your current routine');
 
   const draw = (focusKey?: string) => {
     const { students } = app.state;
     heading.textContent = students.length === 1 ? 'Your only dancer' : `Your ${students.length} dancers`;
+    groups.draw();
     refill(joining, joinPanel());
     cards.classList.toggle('many', students.length > 4);
     refill(cards, students.map(card), focusKey);
@@ -128,7 +132,7 @@ export function studioScreen(app: App): Screen {
         },
         `Hire ${next.name} for ${money(cost)}`,
       ),
-      h('p', { class: 'forecast-note' }, `${withRoutine()}. A score is the average dancer's points times the size bonus. Each hire costs ${money(hireCost(1))} for every dancer you already have.`),
+      h('p', { class: 'forecast-note' }, `${withRoutine()}. A score is the average dancer's points times the size bonus. Each hire costs ${money(hireCost(1))} for every dancer you already have.${app.state.groups.length ? ' Anyone new joins the main group only.' : ''}`),
     ];
   }
 
@@ -136,6 +140,8 @@ export function studioScreen(app: App): Screen {
     const { id } = student;
     const { name, note, look } = getProfile(id);
     const last = app.state.students.length <= MIN_TEAM;
+    const inGroups = app.state.groups.filter((g) => g.lineUp.includes(id));
+    const emptied = inGroups.filter((g) => g.lineUp.length === 1);
     const going = leaving === id;
     const removeButton = () =>
       h(
@@ -156,6 +162,8 @@ export function studioScreen(app: App): Screen {
         { class: 'leaving', role: 'group', 'aria-label': `Remove ${name}?`, on: { keydown: (e) => void (e.key === 'Escape' && ask(null, `remove-${id}`)) } },
         h('p', {}, `Remove ${name}? They leave for good, with everything they have learned, and there is no refund.`),
         h('p', {}, `${withRoutine()}, your likely score goes from ${points(likely(app.state.students))} to `, h('b', {}, points(likely(app.state.students.filter((s) => s.id !== id)))), `. Size bonus ${times(app.state.students.length)} to ${times(app.state.students.length - 1)}.`),
+        inGroups.length > 0 &&
+          h('p', {}, `${name} also leaves ${inGroups.map((g) => g.name).join(' and ')}.${emptied.length ? ` That leaves nobody in ${emptied.map((g) => g.name).join(' or ')}, which cannot perform until you choose new dancers for it.` : ''}`),
         h(
           'div',
           { class: 'actions' },
@@ -167,7 +175,7 @@ export function studioScreen(app: App): Screen {
       'li',
       { class: 'student' },
       h('div', { class: 'student-head' }, h('h2', {}, h('i', { class: 'swatch', style: `background:${look.top}` }), name), !going && removeButton()),
-      going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book)))],
+      going ? question() : [h('p', { class: 'student-note' }, note), inGroups.length > 0 && h('p', { class: 'in-groups' }, `In ${inGroups.map((g) => g.name).join(', ')}`), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book)))],
     );
   }
 
@@ -197,11 +205,12 @@ export function studioScreen(app: App): Screen {
 
   /** Puts the current team on the floor. */
   const lineUp = () => {
-    team = teamProfiles(app.state);
+    team = profiles(dancersIn(app.state));
     app.stage.setCast(team);
     app.stage.setRoom(0, team.length > 6 ? 1.4 : 0);
     walks = targets().map((to) => ({ from: to, to, round: 0 }));
     lineUpPlan.draw();
+    refill(nobody, team.length ? [] : [h('p', {}, `Nobody is in ${activeGroup(app.state).name}. It keeps its routine, but it cannot perform until you choose dancers for it.`), h('button', { class: 'primary', on: { click: () => groups.edit() } }, 'Choose dancers')]);
     tags = team.map((s) => h('span', { class: 'name-tag' }, s.name));
     names.className = team.length > FEW ? 'names many' : 'names';
     names.replaceChildren(...tags);

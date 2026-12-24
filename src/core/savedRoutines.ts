@@ -1,11 +1,6 @@
+import { activeGroup, changeWork, type GroupWork } from './groups';
+import { cleanName } from './names';
 import type { GameState, SavedRoutine } from './progression';
-
-export const MAX_NAME = 30;
-
-/** Tidies a typed name: no stray spaces, not too long. May come back empty. */
-export function cleanName(name: string): string {
-  return name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim();
-}
 
 /** Finds a saved routine by name, ignoring capitals. */
 export function findSaved(saved: readonly SavedRoutine[], name: string): SavedRoutine | undefined {
@@ -13,36 +8,47 @@ export function findSaved(saved: readonly SavedRoutine[], name: string): SavedRo
   return saved.find((r) => r.name.toLowerCase() === wanted);
 }
 
-/** True if a saved routine is exactly the one being worked on, ending and music included. */
+/** True if a saved routine is exactly the one the active group is working on, ending and music included. */
 export function isCurrent(state: GameState, saved: SavedRoutine): boolean {
-  return saved.ending === state.ending && saved.track === state.track && saved.moves.length === state.routine.length && saved.moves.every((m, i) => m === state.routine[i]);
+  return matches(activeGroup(state), saved);
 }
 
-/** True if the current routine would be lost by replacing it. */
-export function hasUnsavedWork(state: GameState): boolean {
-  if (!state.routine.length) return false;
-  return !state.savedRoutines.some((r) => isCurrent(state, r));
+const matches = (work: GroupWork, saved: SavedRoutine) =>
+  saved.ending === work.ending && saved.track === work.track && saved.moves.length === work.routine.length && saved.moves.every((m, i) => m === work.routine[i]);
+
+/** True if a group's routine, the active group's by default, would be lost by replacing it. */
+export function hasUnsavedWork(state: GameState, work: GroupWork = activeGroup(state)): boolean {
+  if (!work.routine.length) return false;
+  return !state.savedRoutines.some((r) => matches(work, r));
 }
 
 /** True if the routine being worked on differs from the saved one it came from. */
 export function isChanged(state: GameState): boolean {
-  const from = state.routineName === null ? undefined : findSaved(state.savedRoutines, state.routineName);
+  const { routineName } = activeGroup(state);
+  const from = routineName === null ? undefined : findSaved(state.savedRoutines, routineName);
   return !from || !isCurrent(state, from);
+}
+
+/** A saved routine has a new name, or none. Every group working on it hears about it. */
+function nameChanged(state: GameState, from: string, to: string | null): GameState {
+  const update = <T extends GroupWork>(work: T): T => (work.routineName === from ? { ...work, routineName: to } : work);
+  return { ...update(state), groups: state.groups.map(update) };
 }
 
 /** Saves the current routine under a name, replacing any saved routine that already has it. */
 export function saveRoutine(state: GameState, typed: string): GameState {
   const name = cleanName(typed);
-  if (!name || !state.routine.length) return state;
-  const entry: SavedRoutine = { name, moves: [...state.routine], ending: state.ending, track: state.track };
+  const { routine, ending, track } = activeGroup(state);
+  if (!name || !routine.length) return state;
+  const entry: SavedRoutine = { name, moves: [...routine], ending, track };
   const old = findSaved(state.savedRoutines, name);
   const savedRoutines = old ? state.savedRoutines.map((r) => (r === old ? entry : r)) : [...state.savedRoutines, entry];
-  return { ...state, savedRoutines, routineName: name };
+  return changeWork({ ...(old ? nameChanged(state, old.name, name) : state), savedRoutines }, { routineName: name });
 }
 
 export function loadRoutine(state: GameState, name: string): GameState {
   const found = findSaved(state.savedRoutines, name);
-  return found ? { ...state, routine: [...found.moves], ending: found.ending, track: found.track, routineName: found.name } : state;
+  return found ? changeWork(state, { routine: [...found.moves], ending: found.ending, track: found.track, routineName: found.name }) : state;
 }
 
 /** Renames a saved routine. Unchanged if the new name is empty or belongs to another one. */
@@ -51,20 +57,12 @@ export function renameRoutine(state: GameState, name: string, typed: string): Ga
   const found = findSaved(state.savedRoutines, name);
   const clash = findSaved(state.savedRoutines, next);
   if (!found || !next || (clash && clash !== found)) return state;
-  return {
-    ...state,
-    savedRoutines: state.savedRoutines.map((r) => (r === found ? { ...r, name: next } : r)),
-    routineName: state.routineName === found.name ? next : state.routineName,
-  };
+  return { ...nameChanged(state, found.name, next), savedRoutines: state.savedRoutines.map((r) => (r === found ? { ...r, name: next } : r)) };
 }
 
-/** Deletes a saved routine. The routine being worked on stays as it is. */
+/** Deletes a saved routine. Any group working on it keeps its moves. */
 export function deleteRoutine(state: GameState, name: string): GameState {
   const found = findSaved(state.savedRoutines, name);
   if (!found) return state;
-  return {
-    ...state,
-    savedRoutines: state.savedRoutines.filter((r) => r !== found),
-    routineName: state.routineName === found.name ? null : state.routineName,
-  };
+  return { ...nameChanged(state, found.name, null), savedRoutines: state.savedRoutines.filter((r) => r !== found) };
 }

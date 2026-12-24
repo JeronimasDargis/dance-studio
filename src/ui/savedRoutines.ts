@@ -1,5 +1,7 @@
+import { activeGroup, dancersIn, MAIN } from '../core/groups';
 import type { GameState, SavedRoutine } from '../core/progression';
-import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, isCurrent, loadRoutine, MAX_NAME, renameRoutine, saveRoutine } from '../core/savedRoutines';
+import { cleanName, MAX_NAME } from '../core/names';
+import { deleteRoutine, findSaved, hasUnsavedWork, isCurrent, loadRoutine, renameRoutine, saveRoutine } from '../core/savedRoutines';
 import { likelyScore } from '../core/scoring';
 import { getEnding } from '../data/endings';
 import { getMove } from '../data/moves';
@@ -90,7 +92,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
     apply(deleteRoutine(app.state, name), `${name} deleted.`);
     const left = app.state.savedRoutines.length;
     if (left) focus(`load:${Math.min(at, left - 1)}`);
-    else if (app.state.routine.length) nameBox.focus();
+    else if (activeGroup(app.state).routine.length) nameBox.focus();
     else element.querySelector<HTMLElement>('.saved-head button')?.focus();
   };
   const rename = (name: string, typed: string) => {
@@ -115,6 +117,8 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
   function row(routine: SavedRoutine, i: number): HTMLElement {
     const { name, moves } = routine;
     const { state } = app;
+    const now = activeGroup(state);
+    const dancers = dancersIn(state);
     const same = isCurrent(state, routine);
     const open = pending && pending.kind !== 'overwrite' && pending.name === name ? pending.kind : null;
     if (open === 'rename') {
@@ -141,7 +145,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
         { class: 'saved-about' },
         h('h3', {}, name, same && h('span', { class: 'saved-now' }, 'On the floor now')),
         h('p', {}, `${moves.map((m) => getMove(m).name).join(', ')}. Ending: ${getEnding(routine.ending).name}. Music: ${getTrack(routine.track).name}.`),
-        h('p', {}, `${plural(moves.length, 'move')}, about ${points(likelyScore(moves.map(getMove), state.students))} points with your team today`),
+        h('p', {}, `${plural(moves.length, 'move')}${dancers.length ? `, about ${points(likelyScore(moves.map(getMove), dancers))} points with ${now.id === MAIN ? 'your whole team' : now.name} today` : ''}`),
       ),
       open === 'load' && question('The routine you are working on is not saved. Load this one and lose it?', 'Load anyway', 'Keep working', () => load(name, true)),
       open === 'replace' && question(`Replace ${name} with the routine you are working on?`, 'Replace', 'Keep it as it is', () => replace(name)),
@@ -152,7 +156,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
           { class: 'actions' },
           button('load', 'Load', () => load(name), 'secondary'),
           button('rename', 'Rename', () => ask({ kind: 'rename', name })),
-          state.routine.length > 0 && !same && button('replace', 'Replace', () => ask({ kind: 'replace', name })),
+          now.routine.length > 0 && !same && button('replace', 'Replace', () => ask({ kind: 'replace', name })),
           button('delete', 'Delete', () => ask({ kind: 'delete', name })),
         ),
     );
@@ -160,8 +164,9 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
 
   const draw = () => {
     const { state } = app;
+    const { routine } = activeGroup(state);
     refill(body, [
-      state.routine.length > 0 &&
+      routine.length > 0 &&
         h(
           'form',
           { class: 'save-form', on: { submit: (e) => (e.preventDefault(), save()) } },
@@ -171,7 +176,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
         ),
       state.savedRoutines.length
         ? h('ul', { class: 'saved-list' }, state.savedRoutines.map(row))
-        : h('p', { class: 'saved-empty' }, state.routine.length ? 'Nothing saved yet. Name this routine to keep it.' : 'Nothing saved yet. Add some moves, then save them here.'),
+        : h('p', { class: 'saved-empty' }, routine.length ? 'Nothing saved yet. Name this routine to keep it.' : 'Nothing saved yet. Add some moves, then save them here.'),
     ]);
   };
 
@@ -180,7 +185,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
     open(at) {
       pending = null;
       status.textContent = '';
-      nameBox.value = app.state.routineName ?? '';
+      nameBox.value = activeGroup(app.state).routineName ?? '';
       draw();
       element.showModal();
       if (at === 'name' || !app.state.savedRoutines.length) {

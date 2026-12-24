@@ -1,5 +1,6 @@
 import '@fontsource-variable/bricolage-grotesque';
 import './ui/style.css';
+import { activeGroup, dancersIn } from './core/groups';
 import { isUnlocked, settleCompetition, type GameState } from './core/progression';
 import { mixSeed } from './core/rng';
 import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
@@ -89,23 +90,27 @@ const app: App = {
     open(make(app), name);
   },
   rehearse() {
-    if (!state.routine.length) return;
+    const { routine, ending, track } = activeGroup(state);
+    const dancers = dancersIn(state);
+    if (!routine.length || !dancers.length) return;
     const n = state.rehearsalsDanced + 1;
     app.update({ ...state, rehearsalsDanced: n });
     // Separate dice from competitions, so a rehearsal never gives the real result away.
-    const result = judgePerformance(state.routine.map(getMove), state.students, mixSeed(state.seed, 1, n));
-    perform({ title: 'Rehearsal', backdrop: null, result, ending: state.ending, track: state.track, onEnd: () => open(resultsScreen(app, result, null)) });
+    const result = judgePerformance(routine.map(getMove), dancers, mixSeed(state.seed, 1, n));
+    perform({ title: 'Rehearsal', backdrop: null, result, ending, track, onEnd: () => open(resultsScreen(app, result, null)) });
   },
   compete(index) {
     const venue = COMPETITIONS[index];
-    if (!isUnlocked(state, COMPETITIONS, index) || state.money < venue.entryFee) return;
-    const result = judgePerformance(state.routine.map(getMove), state.students, mixSeed(state.seed, 2, state.competitionsDanced + 1));
+    const { routine, ending, track } = activeGroup(state);
+    const dancers = dancersIn(state);
+    if (!isUnlocked(state, COMPETITIONS, index) || state.money < venue.entryFee || !dancers.length) return;
+    const result = judgePerformance(routine.map(getMove), dancers, mixSeed(state.seed, 2, state.competitionsDanced + 1));
     perform({
       title: venue.name,
       backdrop: venue.backdrop,
       result,
-      ending: state.ending,
-      track: state.track,
+      ending,
+      track,
       onEnd: () => {
         const before = state;
         const { state: after, reward } = settleCompetition(before, venue, result);
@@ -154,7 +159,7 @@ function open(screen: Screen, name?: ScreenName | 'show'): void {
 }
 
 function restart(): void {
-  if (!window.confirm('Start again with a new studio? Your students, money, medals and current routine will be lost. Routines you have saved will be kept.')) return;
+  if (!window.confirm('Start again with a new studio? Your students, groups, money, medals and current routines will be lost. Routines you have saved will be kept.')) return;
   app.update({ ...newGame(freshSeed()), savedRoutines: state.savedRoutines });
   app.show('studio');
 }

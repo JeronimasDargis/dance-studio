@@ -1,4 +1,5 @@
-import { swapPlaces, teamProfiles, whoStandsWhere } from '../core/team';
+import { activeGroup, dancersIn } from '../core/groups';
+import { profiles, swapPlaces, whoStandsWhere } from '../core/team';
 import { formation, reach, rows } from '../dance/formation';
 import type { App } from './app';
 import { announce, h, refill } from './dom';
@@ -17,30 +18,34 @@ const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n] ?? 'th'}`;
 export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElement; draw(focusKey?: string): void } {
   /** The place whose dancer is waiting to be swapped. */
   let picked: number | null = null;
+  /** The group on the plan. Turning to another drops whoever was picked. */
+  let shown = app.state.active;
   let drag: { from: number; x: number; y: number; over: number | null; moving: boolean } | null = null;
   /** A drag ends with a click on the dancer who was dragged, which must not pick them up again. */
   let ignoreClick = false;
 
   const floor = h('ul', { class: 'floor', 'aria-label': 'Places on stage' });
   const hint = h('p', { class: 'line-up-hint' });
+  const title = h('h2', { id: 'line-up-title' });
   const element = h(
     'section',
     { class: 'line-up', 'aria-labelledby': 'line-up-title', on: { keydown: onKey } },
-    h('h2', { id: 'line-up-title' }, 'Line-up'),
+    title,
     hint,
     h('div', { class: 'plan' }, h('span', { class: 'edge' }, 'Back'), floor, h('span', { class: 'edge audience' }, 'Front, facing the audience')),
   );
 
   const buttons = () => [...floor.querySelectorAll<HTMLElement>('.place')];
   const dancers = () => {
-    const team = teamProfiles(app.state);
+    const team = profiles(dancersIn(app.state));
     return whoStandsWhere(app.state).map((i) => team[i]);
   };
-  const plan = () => rows(formation(app.state.lineUp.length));
+  const size = () => activeGroup(app.state).lineUp.length;
+  const plan = () => rows(formation(size()));
   /** Such as "front row, 2nd of 4 from the left". */
   const describe = (place: number) => {
     const all = plan();
-    if (app.state.lineUp.length === 1) return 'centre stage';
+    if (size() === 1) return 'centre stage';
     const row = all.findIndex((r) => r.includes(place));
     const along = `${ordinal(all[row].indexOf(place) + 1)} of ${all[row].length} from the left`;
     if (all.length === 1) return along;
@@ -56,7 +61,7 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
     draw(`place-${b}`);
   }
   function choose(place: number): void {
-    if (ignoreClick || app.state.lineUp.length < 2) return;
+    if (ignoreClick || size() < 2) return;
     if (picked !== null && picked !== place) return swap(picked, place);
     picked = picked === place ? null : place;
     announce(picked === null ? 'Nobody picked.' : `${dancers()[place].name} picked. Now choose who to swap with, or press Escape.`);
@@ -76,7 +81,7 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
     e.preventDefault();
     const all = plan();
     const row = all.findIndex((r) => r.includes(at));
-    const spots = formation(app.state.lineUp.length);
+    const spots = formation(size());
     const to = back
       ? all[row + back]?.reduce((a, b) => (Math.abs(spots[b].x - spots[at].x) < Math.abs(spots[a].x - spots[at].x) ? b : a))
       : all[row][all[row].indexOf(at) + across];
@@ -86,7 +91,7 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
   // Pointer events rather than the browser's own dragging, which does not work by touch.
   function press(e: PointerEvent, place: number): void {
     ignoreClick = false;
-    if (e.button !== 0 || app.state.lineUp.length < 2) return;
+    if (e.button !== 0 || size() < 2) return;
     drag = { from: place, x: e.clientX, y: e.clientY, over: null, moving: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
@@ -121,10 +126,12 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
     const spots = formation(team.length);
     const all = plan();
     const half = Math.max(LEAST_REACH, reach(spots));
-    if (picked !== null && picked >= team.length) picked = null;
+    if (shown !== app.state.active || (picked !== null && picked >= team.length)) picked = null;
+    shown = app.state.active;
+    title.textContent = `Line-up: ${activeGroup(app.state).name}`;
     hint.textContent =
       team.length < 2
-        ? 'Hire someone and you can choose who stands where.'
+        ? 'With two dancers or more, you can choose who stands where.'
         : picked === null
           ? 'Drag one dancer onto another, or choose one and then the other, to swap them. It changes the look, never the score.'
           : `Now choose who swaps with ${team[picked].name}. Choose ${team[picked].name} again to stop.`;

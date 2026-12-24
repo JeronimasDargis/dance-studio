@@ -1,12 +1,14 @@
 import { findProfile, STUDENTS } from '../data/students';
+import { MAIN, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, type Group } from './groups';
+import { cleanName } from './names';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
-import { cleanName, findSaved } from './savedRoutines';
-import { MAX_TEAM, mendLineUp } from './team';
+import { findSaved } from './savedRoutines';
+import { MAX_TEAM, mendLineUp, mendPlaces } from './team';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is on the team. A save with no line-up has everyone standing in the order they joined, which is where they always stood. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is on the team. A save with no line-up has everyone standing in the order they joined, which is where they always stood, and one with no groups has only the main group. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -15,6 +17,8 @@ export function newGame(seed: number): GameState {
     money: STARTING_MONEY,
     students: STUDENTS.map((s) => ({ id: s.id, xp: { ...s.startingXp } })),
     lineUp: STUDENTS.map((s) => s.id),
+    groups: [],
+    active: MAIN,
     recruitsMet: 0,
     routine: [],
     ending: DEFAULT_ENDING,
@@ -91,15 +95,28 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
     const moves = readMoves(entry.moves);
     if (name && moves.length && !findSaved(savedRoutines, name)) savedRoutines.push({ name, moves, ending: readEnding(entry.ending), track: readTrack(entry.track) });
   }
+  const readWork = (work: Record<string, unknown>) => ({
+    routine: readMoves(work.routine),
+    ending: readEnding(work.ending),
+    track: readTrack(work.track),
+    routineName: (typeof work.routineName === 'string' && findSaved(savedRoutines, work.routineName)?.name) || null,
+  });
+  const groups: Group[] = [];
+  for (const entry of Array.isArray(raw.groups) ? raw.groups.filter(isObject) : []) {
+    const { id } = entry;
+    const name = cleanName(typeof entry.name === 'string' ? entry.name : '', MAX_GROUP_NAME);
+    const taken = typeof id !== 'string' || id === MAIN || groups.some((g) => g.id === id);
+    if (taken || groups.length >= MAX_GROUPS || nameProblem({ ...fresh, groups }, name)) continue;
+    groups.push({ id, name, lineUp: mendPlaces(students, entry.lineUp), ...readWork(entry) });
+  }
   return {
     money: count(raw.money, fresh.money),
     students,
     lineUp: mendLineUp(students, raw.lineUp),
+    groups,
+    active: groups.find((g) => g.id === raw.active)?.id ?? MAIN,
     recruitsMet: count(raw.recruitsMet, 0, 999_999),
-    routine: readMoves(raw.routine),
-    ending: readEnding(raw.ending),
-    track: readTrack(raw.track),
-    routineName: (typeof raw.routineName === 'string' && findSaved(savedRoutines, raw.routineName)?.name) || null,
+    ...readWork(raw),
     savedRoutines,
     medals,
     seed: fresh.seed,

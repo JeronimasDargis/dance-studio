@@ -1,8 +1,9 @@
+import { activeGroup, changeWork, dancersIn } from '../core/groups';
 import { skillLevel } from '../core/progression';
 import { addMove, hasRoom, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../core/routine';
 import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
 import { likelyScore, movePoints, outcomeChances, teamScore } from '../core/scoring';
-import { teamProfiles } from '../core/team';
+import { profiles } from '../core/team';
 import { MOVE_TYPES, skillFor, type MoveType } from '../core/types';
 import { ENDINGS, getEnding, getEndingClip, type EndingDefinition } from '../data/endings';
 import { getClip, getMove, MOVES, typeOf, type MoveDefinition } from '../data/moves';
@@ -12,6 +13,7 @@ import { arrange, beatsPerSecond, RESOLVE, type Track } from '../music/score';
 import { getTrack, TRACKS } from '../music/tracks';
 import type { App, Screen } from './app';
 import { announce, h, points, refill } from './dom';
+import { groupBar } from './groups';
 import { TYPE_NAMES, TYPE_NOTES } from './labels';
 import { savedRoutinesDialog } from './savedRoutines';
 
@@ -22,10 +24,13 @@ const PREVIEW_BEATS = 16;
 type Drag = { kind: 'move'; id: string } | { kind: 'slot'; index: number };
 
 export function choreographyScreen(app: App): Screen {
-  let shown: MoveDefinition | EndingDefinition = getMove(app.state.routine.at(-1) ?? 'pirouette');
+  /** The group whose routine is being edited. */
+  const now = () => activeGroup(app.state);
+  let shown: MoveDefinition | EndingDefinition | null = null;
   let drag: Drag | null = null;
 
-  const team = teamProfiles(app.state);
+  let dancers = dancersIn(app.state);
+  let team = profiles(dancers);
   const view = h('div', { class: 'preview-view' });
   const about = h('div', { class: 'preview-about' });
   const slots = h('ol', { class: 'slots', 'aria-label': 'Your routine, in order' });
@@ -65,27 +70,27 @@ export function choreographyScreen(app: App): Screen {
     refill(about, [
       h('h2', {}, move.name, h('span', { class: `chip ${move.type}` }, TYPE_NAMES[move.type].slice(0, -1))),
       h('p', {}, move.description),
-      h('p', { class: 'preview-facts' }, `Difficulty ${move.difficulty} of 10. Worth up to ${teamScore(movePoints(move.difficulty) * team.length, team.length)} points.`),
-      h(
+      h('p', { class: 'preview-facts' }, `Difficulty ${move.difficulty} of 10.${team.length ? ` Worth up to ${teamScore(movePoints(move.difficulty) * team.length, team.length)} points.` : ''}`),
+      team.length > 0 && h(
         'dl',
         { class: team.length > 4 ? 'chances many' : 'chances', 'aria-label': 'Chance of a clean go' },
-        h('div', { class: 'chances-head' }, h('dt', {}, 'Chance of a clean go')),
+        h('div', { class: 'chances-head' }, h('dt', {}, `Chance of a clean go: ${now().name}`)),
         team.map((s, i) => {
-          const clean = outcomeChances(skillLevel(app.state.students[i].xp[skillFor(move.type)]), move.difficulty).clean;
+          const clean = outcomeChances(skillLevel(dancers[i].xp[skillFor(move.type)]), move.difficulty).clean;
           return h('div', {}, h('dt', {}, s.name), h('dd', {}, `${Math.round(clean * 100)}%`));
         }),
       ),
     ]);
   };
 
-  const fits = (type: MoveType) => hasRoom(app.state.routine, type, typeOf);
+  const fits = (type: MoveType) => hasRoom(now().routine, type, typeOf);
   /** Why a type of move cannot be added, or null if it can. */
   const refusal = (type: MoveType) => {
     if (fits(type)) return null;
     return fits('step') ? `All ${OPEN_PLACES} places for any move are taken. Only steps fit now.` : 'The routine is full. Remove a move to make room.';
   };
   const change = (routine: string[], message: string, focusKey?: string) => {
-    app.update({ ...app.state, routine });
+    app.update(changeWork(app.state, { routine }));
     announce(message);
     drawRoutine(focusKey);
     drawFull();
@@ -94,28 +99,28 @@ export function choreographyScreen(app: App): Screen {
     preview(move);
     const why = refusal(move.type);
     if (why) return announce(why);
-    const place = at ?? app.state.routine.length;
-    const next = addMove(app.state.routine, move.id, typeOf, place);
+    const place = at ?? now().routine.length;
+    const next = addMove(now().routine, move.id, typeOf, place);
     const onlySteps = fits('turn') && !hasRoom(next, 'turn', typeOf) && hasRoom(next, 'step', typeOf);
     change(next, `${move.name} added as move ${place + 1} of ${next.length}.${onlySteps ? ' Only steps fit now.' : ''}`);
   };
   const remove = (index: number) => {
-    const name = getMove(app.state.routine[index]).name;
-    const next = removeMove(app.state.routine, index);
+    const name = getMove(now().routine[index]).name;
+    const next = removeMove(now().routine, index);
     const focus = next.length ? `remove-${Math.min(index, next.length - 1)}` : undefined;
     change(next, `${name} removed.`, focus);
   };
   const shift = (from: number, to: number, focus: 'earlier' | 'later' | 'slot') => {
-    if (to < 0 || to >= app.state.routine.length || from === to) return;
-    const name = getMove(app.state.routine[from]).name;
-    change(reorderMove(app.state.routine, from, to), `${name} is now move ${to + 1}.`, `${focus}-${to}`);
+    if (to < 0 || to >= now().routine.length || from === to) return;
+    const name = getMove(now().routine[from]).name;
+    change(reorderMove(now().routine, from, to), `${name} is now move ${to + 1}.`, `${focus}-${to}`);
   };
 
   // Dropping on a slot inserts there; dropping on an empty slot adds to the end.
   const drop = (index: number) => {
     if (!drag) return;
-    if (drag.kind === 'move') add(getMove(drag.id), Math.min(index, app.state.routine.length));
-    else shift(drag.index, Math.min(index, app.state.routine.length - 1), 'slot');
+    if (drag.kind === 'move') add(getMove(drag.id), Math.min(index, now().routine.length));
+    else shift(drag.index, Math.min(index, now().routine.length - 1), 'slot');
     drag = null;
   };
   const target = (index: number) => ({
@@ -140,8 +145,8 @@ export function choreographyScreen(app: App): Screen {
 
   const choose = (ending: EndingDefinition) => {
     previewEnding(ending);
-    if (app.state.ending !== ending.id) {
-      app.update({ ...app.state, ending: ending.id });
+    if (now().ending !== ending.id) {
+      app.update(changeWork(app.state, { ending: ending.id }));
       announce(`${ending.name} is now the ending.`);
     }
     drawEndings();
@@ -158,7 +163,7 @@ export function choreographyScreen(app: App): Screen {
             class: 'ending-choice',
             'data-key': `ending-${e.id}`,
             'data-ending': e.id,
-            'aria-pressed': String(app.state.ending === e.id),
+            'aria-pressed': String(now().ending === e.id),
             on: { click: () => choose(e), mouseenter: () => previewEnding(e), focus: () => previewEnding(e) },
           },
           e.name,
@@ -182,7 +187,7 @@ export function choreographyScreen(app: App): Screen {
   };
   const listen = () => {
     if (listening) return stopListening();
-    const track = getTrack(app.state.track);
+    const track = getTrack(now().track);
     if (player.muted) {
       announce('Music is muted. Unmute it to hear the track.');
       return describeTrack(track, 'Music is muted. Unmute it at the top to listen.');
@@ -196,9 +201,9 @@ export function choreographyScreen(app: App): Screen {
   const chooseTrack = (track: Track) => {
     const wasListening = listening !== undefined;
     describeTrack(track);
-    if (app.state.track !== track.id) {
+    if (now().track !== track.id) {
       if (wasListening) stopListening();
-      app.update({ ...app.state, track: track.id });
+      app.update(changeWork(app.state, { track: track.id }));
       announce(`${track.name} is now the music. ${track.description}`);
       if (wasListening) listen();
     }
@@ -208,7 +213,7 @@ export function choreographyScreen(app: App): Screen {
   const tracks = h('div', { class: 'track-choices' });
   const drawTracks = () =>
     refill(tracks, [
-      TRACKS.map((t) => h('button', { class: 'ending-choice', 'data-key': `track-${t.id}`, 'data-track': t.id, title: t.description, 'aria-pressed': String(app.state.track === t.id), on: { click: () => chooseTrack(t) } }, t.name)),
+      TRACKS.map((t) => h('button', { class: 'ending-choice', 'data-key': `track-${t.id}`, 'data-track': t.id, title: t.description, 'aria-pressed': String(now().track === t.id), on: { click: () => chooseTrack(t) } }, t.name)),
       h('button', { class: 'listen', 'data-key': 'listen', on: { click: listen } }, listening ? 'Stop' : 'Listen'),
     ]);
 
@@ -274,7 +279,7 @@ export function choreographyScreen(app: App): Screen {
     else drawTracks();
   });
   const save = () => {
-    const { routineName } = app.state;
+    const { routineName } = now();
     if (routineName === null) return saved.open('name');
     app.update(saveRoutine(app.state, routineName));
     announce(`${routineName} saved.`);
@@ -285,7 +290,7 @@ export function choreographyScreen(app: App): Screen {
     clearing = !sure && hasUnsavedWork(app.state);
     if (clearing) return drawRoutine('keep');
     // Forget the name too, so the next routine cannot be saved over this one by mistake.
-    app.update({ ...app.state, routine: [], routineName: null });
+    app.update(changeWork(app.state, { routine: [], routineName: null }));
     announce('Routine cleared.');
     drawRoutine('saved');
     drawFull();
@@ -293,7 +298,7 @@ export function choreographyScreen(app: App): Screen {
 
   /** Always last, after the places for moves. */
   const endingSlot = () => {
-    const ending = getEnding(app.state.ending);
+    const ending = getEnding(now().ending);
     return h(
       'li',
       { class: 'slot ending' },
@@ -319,7 +324,8 @@ export function choreographyScreen(app: App): Screen {
 
   const drawRoutine = (focusKey?: string) => {
     if (focusKey !== 'keep') clearing = false;
-    const { routine, students, routineName, savedRoutines } = app.state;
+    const { savedRoutines } = app.state;
+    const { name, routine, routineName } = now();
     const unsaved = routine.length > 0 && isChanged(app.state);
     const used = placesUsed(routine, typeOf);
     const free = [...Array<string>(OPEN_PLACES - used.open).fill('Any move'), ...Array<string>(STEP_PLACES - used.step).fill('Steps only')];
@@ -371,6 +377,7 @@ export function choreographyScreen(app: App): Screen {
       h(
         'div',
         {},
+        h('span', { class: 'whose' }, name),
         h('h1', {}, routineName ?? 'New routine', unsaved && h('span', { class: 'unsaved' }, routineName === null ? 'Not saved' : 'Unsaved changes')),
         h(
           'div',
@@ -383,7 +390,7 @@ export function choreographyScreen(app: App): Screen {
           'p',
           {},
           routine.length
-            ? [h('span', { class: 'places' }, 'Any move ', h('b', {}, `${used.open} of ${OPEN_PLACES}`)), h('span', { class: 'places steps-only' }, 'Steps only ', h('b', {}, `${used.step} of ${STEP_PLACES}`)), h('span', { class: 'likely' }, 'Your team would score about ', h('b', {}, points(likelyScore(moves, students))), '.'), repeats ? ' Repeated moves score less.' : null]
+            ? [h('span', { class: 'places' }, 'Any move ', h('b', {}, `${used.open} of ${OPEN_PLACES}`)), h('span', { class: 'places steps-only' }, 'Steps only ', h('b', {}, `${used.step} of ${STEP_PLACES}`)), h('span', { class: 'likely' }, dancers.length ? [`${name} would score about `, h('b', {}, points(likelyScore(moves, dancers))), '.'] : `Nobody is in ${name}.`), repeats ? ' Repeated moves score less.' : null]
             : `Pick up to ${OPEN_PLACES} moves of any kind, plus ${STEP_PLACES} more steps if you like. Steps can go anywhere in the order.`,
         ),
       ),
@@ -393,22 +400,40 @@ export function choreographyScreen(app: App): Screen {
         clearing
           ? [h('span', { role: 'status' }, 'This routine is not saved.'), h('button', { class: 'quiet', 'data-key': 'keep', on: { click: () => drawRoutine('clear') } }, 'Keep it'), h('button', { class: 'quiet', 'data-key': 'clear-sure', on: { click: () => clear(true) } }, 'Clear anyway')]
           : routine.length > 0 && h('button', { class: 'quiet', 'data-key': 'clear', on: { click: () => clear() } }, 'Clear'),
-        h('button', { class: 'secondary', 'data-key': 'rehearse', disabled: !routine.length, on: { click: () => app.rehearse() } }, 'Rehearse'),
+        h('button', { class: 'secondary', 'data-key': 'rehearse', disabled: !routine.length || !dancers.length, on: { click: () => app.rehearse() } }, 'Rehearse'),
         h('button', { class: 'primary', 'data-key': 'compete', disabled: !routine.length, on: { click: () => app.show('competitions') } }, 'Choose a competition'),
       ),
     ]);
   };
 
-  drawRoutine();
-  drawFull();
-  drawEndings();
-  drawTracks();
-  preview(getMove(app.state.routine.at(-1) ?? 'pirouette'));
+  /** Shows the active group's routine, and how its dancers would do. */
+  const drawAll = () => {
+    dancers = dancersIn(app.state);
+    team = profiles(dancers);
+    drawRoutine();
+    drawFull();
+    drawEndings();
+    drawTracks();
+    shown = null;
+    preview(getMove(now().routine.at(-1) ?? 'pirouette'));
+  };
+  // Someone from the group shows the moves, or anyone at all if it has nobody.
+  const castPreview = () => {
+    const cast = team.length ? team : profiles(app.state.students);
+    app.stage.setCast([cast[Math.min(2, cast.length - 1)]]);
+  };
+  drawAll();
+  const bar = groupBar(app, 'Routine for', () => {
+    if (listening) stopListening();
+    drawAll();
+    castPreview();
+  });
 
   return {
     element: h(
       'main',
       { class: 'choreography' },
+      bar.element,
       h('div', { class: 'choreography-top' }, library, h('aside', { class: 'preview', 'aria-label': 'Move preview' }, view, about)),
       h('section', { class: 'routine', 'aria-label': 'Routine' }, summary, slots),
       saved.element,
@@ -416,12 +441,12 @@ export function choreographyScreen(app: App): Screen {
     start() {
       app.stage.mount(view);
       app.stage.setPlace('studio');
-      app.stage.setCast([team[Math.min(2, team.length - 1)]]);
+      castPreview();
       app.stage.setRoom(0, 0);
       const placement = newPlacement();
       app.animate((seconds) => {
         if (listening && (listening.advance(seconds) > listenEnd || player.muted)) stopListening();
-        beat += seconds * beatsPerSecond(getTrack(app.state.track));
+        beat += seconds * beatsPerSecond(getTrack(now().track));
         if (beat > director.totalBeats + 0.5) beat = COUNT_IN - 0.4;
         const at = Math.min(beat, director.totalBeats - 0.001);
         app.stage.place(0, director.place(0, at, placement));

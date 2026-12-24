@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import oldSave from './fixtures/save-v1.json?raw';
 import secondSave from './fixtures/save-v2.json?raw';
 import { createRng, mixSeed } from '../src/core/rng';
-import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, isChanged, loadRoutine, MAX_NAME, renameRoutine, saveRoutine } from '../src/core/savedRoutines';
+import { activeGroup, allGroups, changeWork, chooseGroup, createGroup, dancersIn, deleteGroup, editGroup, MAIN, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, suggestName } from '../src/core/groups';
+import { cleanName, MAX_NAME } from '../src/core/names';
+import { deleteRoutine, findSaved, hasUnsavedWork, isChanged, loadRoutine, renameRoutine, saveRoutine } from '../src/core/savedRoutines';
 import { expectedTimingShare, MAX_TIMING_CHANGE, ON_BEAT, rollTiming, timingGrade, timingShare, timingSpread, WORST_TIMING } from '../src/core/timing';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK, hasRoom, MAX_ROUTINE, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../src/core/routine';
 import { newGame, parseSave, serialise } from '../src/core/save';
@@ -14,7 +16,7 @@ import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types'
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
 import { findProfile, recruit, STUDENTS } from '../src/data/students';
-import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, swapPlaces, teamProfiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
+import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, swapPlaces, profiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
 
@@ -463,7 +465,7 @@ describe('the team', () => {
         expect(seen.has(id)).toBe(false);
         seen.add(id);
       } else s = dismiss(s, s.students[Math.floor(rng() * s.students.length)].id);
-      const team = teamProfiles(s);
+      const team = profiles(s.students);
       expect(new Set(team.map((p) => p.name)).size).toBe(team.length);
       expect(new Set(team.map((p) => p.look.top)).size).toBe(team.length);
     }
@@ -550,6 +552,161 @@ describe('the line-up', () => {
     expect(read({ students }).lineUp).toEqual(['mei', 'recruit-3', 'felix']);
     expect(read({ students, lineUp: ['felix', 'ghost', 'felix', 7, 'mei'] }).lineUp).toEqual(['felix', 'mei', 'recruit-3']);
     expect(read({ students, lineUp: 'felix' }).lineUp).toEqual(['mei', 'recruit-3', 'felix']);
+  });
+});
+
+describe('groups', () => {
+  const rich = { ...newGame(1), money: 1e6, routine: ['soutenu', 'pas-de-chat', 'saute', 'pirouette'], track: 'pop' };
+  const read = (state: object) => parseSave(JSON.stringify({ version: 4, seed: 1, ...state }), MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
+  const reread = (state: object) => read(JSON.parse(JSON.stringify(state)));
+  const two = createGroup(rich, 'Leapers', ['rowan', 'felix']);
+
+  it('makes a sub-group that starts with the main routine and leaves the team alone', () => {
+    expect(activeGroup(rich)).toMatchObject({ id: MAIN, lineUp: rich.lineUp, routine: rich.routine });
+    expect(activeGroup(two)).toEqual({ id: 'group-1', name: 'Leapers', lineUp: ['felix', 'rowan'], routine: rich.routine, ending: DEFAULT_ENDING, track: 'pop', routineName: null });
+    expect(dancersIn(two)).toEqual([rich.students[1], rich.students[3]]);
+    expect({ ...two, groups: [], active: MAIN }).toEqual(rich);
+  });
+
+  it('allows three, each with a name of its own and at least one dancer', () => {
+    expect(createGroup(rich, 'Empty', [])).toBe(rich);
+    expect(createGroup(rich, 'Ghosts', ['ghost'])).toBe(rich);
+    for (const name of ['', '  ', ' leapers ', 'main GROUP']) expect(createGroup(two, name, ['mei'])).toBe(two);
+    expect(suggestName(createGroup(rich, 'group 1', ['mei']))).toBe('Group 2');
+    let state = two;
+    for (let i = 0; i < 5; i++) state = createGroup(state, suggestName(state), ['mei', 'felix']);
+    expect(state.groups.map((g) => g.name)).toEqual(['Leapers', 'Group 1', 'Group 2']);
+    expect(state.groups).toHaveLength(MAX_GROUPS);
+    // A freed place gets an id nobody else has.
+    state = createGroup(deleteGroup(state, 'group-2'), 'Again', ['mei']);
+    expect(new Set(state.groups.map((g) => g.id)).size).toBe(3);
+    expect(createGroup(rich, 'x'.repeat(50), ['mei']).groups[0].name).toHaveLength(MAX_GROUP_NAME);
+  });
+
+  it('changes who is in a group without disturbing where the others stand', () => {
+    const swapped = swapPlaces(two, 0, 1);
+    expect(activeGroup(swapped).lineUp).toEqual(['rowan', 'felix']);
+    expect(whoStandsWhere(swapped)).toEqual([1, 0]);
+    expect(swapped.lineUp).toEqual(rich.lineUp);
+    const edited = editGroup(swapped, 'group-1', 'Flyers', ['amara', 'felix', 'rowan', 'ghost']);
+    expect(activeGroup(edited)).toMatchObject({ name: 'Flyers', lineUp: ['rowan', 'felix', 'amara'] });
+    expect(activeGroup(editGroup(edited, 'group-1', 'flyers', ['felix'])).lineUp).toEqual(['felix']);
+    expect(editGroup(two, 'group-1', 'Leapers', [])).toBe(two);
+    expect(editGroup(two, 'group-1', 'Main group', ['mei'])).toBe(two);
+    expect(editGroup(two, MAIN, 'Mine', ['mei'])).toBe(two);
+    expect(nameProblem(two, 'Leapers', 'group-1')).toBeNull();
+  });
+
+  it('gives each group its own routine, ending, music and line-up', () => {
+    const own = changeWork(two, { routine: ['saute'], ending: 'layback', track: 'classical' });
+    const main = chooseGroup(own, MAIN);
+    expect(activeGroup(main)).toMatchObject({ routine: rich.routine, ending: DEFAULT_ENDING, track: 'pop' });
+    const changed = changeWork(main, { routine: [] });
+    expect(activeGroup(chooseGroup(changed, 'group-1'))).toMatchObject({ routine: ['saute'], ending: 'layback', track: 'classical' });
+    expect(chooseGroup(main, 'group-9')).toBe(main);
+  });
+
+  it('shares saved routines, and tells every group when one is renamed or deleted', () => {
+    let s = saveRoutine(two, 'Show');
+    s = loadRoutine(chooseGroup(s, MAIN), 'Show');
+    expect(allGroups(s).map((g) => g.routineName)).toEqual(['Show', 'Show']);
+    s = renameRoutine(s, 'Show', 'Gala');
+    expect(allGroups(s).map((g) => g.routineName)).toEqual(['Gala', 'Gala']);
+    // Saving over it changes the shared copy, not what the other group is dancing.
+    const over = saveRoutine(changeWork(s, { routine: ['saute'] }), 'GALA');
+    expect(allGroups(over).map((g) => g.routineName)).toEqual(['GALA', 'GALA']);
+    expect(isChanged(over)).toBe(false);
+    expect(isChanged(chooseGroup(over, 'group-1'))).toBe(true);
+    expect(hasUnsavedWork(over, over.groups[0])).toBe(true);
+    s = deleteRoutine(s, 'gala');
+    expect(allGroups(s).map((g) => g.routineName)).toEqual([null, null]);
+    expect(allGroups(s).map((g) => g.routine)).toEqual([rich.routine, rich.routine]);
+  });
+
+  it('scores a group by its own size, teaches only its dancers and pays the studio', () => {
+    const result = judgePerformance(routine, dancersIn(two), 5);
+    expect(result.moves[0].outcomes).toHaveLength(2);
+    const points = result.moves.flatMap((m) => m.points).reduce((a, b) => a + b, 0);
+    expect(Math.abs(result.score - teamScore(points, 2))).toBeLessThanOrEqual(routine.length);
+    const { state, reward } = settleCompetition(two, { ...COMPETITIONS[0], targets: { bronze: 0, silver: 1e5, gold: 1e5 } }, result);
+    expect(reward.xp).toHaveLength(2);
+    expect([state.students[0], state.students[2]]).toEqual([two.students[0], two.students[2]]);
+    expect(state.students[1].xp.timing).toBe(two.students[1].xp.timing + reward.xp[0].timing);
+    expect(state.students[3].xp.timing).toBe(two.students[3].xp.timing + reward.xp[1].timing);
+    expect(state.money).toBe(two.money + COMPETITIONS[0].prizes.bronze);
+    expect(isUnlocked(chooseGroup(state, MAIN), COMPETITIONS, 1)).toBe(true);
+  });
+
+  it('never changes what happens to the main group', () => {
+    const back = chooseGroup(two, MAIN);
+    const result = judgePerformance(routine, dancersIn(rich), 5);
+    expect(judgePerformance(routine, dancersIn(back), 5)).toEqual(result);
+    expect(settleCompetition(back, COMPETITIONS[0], result).reward).toEqual(settleCompetition(rich, COMPETITIONS[0], result).reward);
+    expect(settleCompetition(back, COMPETITIONS[0], result).state.students).toEqual(settleCompetition(rich, COMPETITIONS[0], result).state.students);
+  });
+
+  it('puts a hire in the main group only, and takes a leaver out of every group', () => {
+    const five = hire(two);
+    expect(five.lineUp).toHaveLength(5);
+    expect(activeGroup(five).lineUp).toEqual(['felix', 'rowan']);
+    const more = createGroup(five, 'Solo', ['felix']);
+    const left = dismiss(more, 'felix');
+    expect(allGroups(left).map((g) => g.lineUp)).toEqual([['amara', 'mei', 'rowan', 'recruit-0'], ['rowan'], []]);
+    // The empty one keeps its name and routine until someone new is put in it.
+    expect(activeGroup(left)).toMatchObject({ name: 'Solo', routine: rich.routine });
+    expect(dancersIn(left)).toEqual([]);
+    expect(reread(left)).toEqual(left);
+    expect(activeGroup(editGroup(left, 'group-2', 'Solo', ['mei'])).lineUp).toEqual(['mei']);
+  });
+
+  it('deletes a group without losing a dancer', () => {
+    const gone = deleteGroup(two, 'group-1');
+    expect(gone).toEqual(rich);
+    expect(deleteGroup(gone, MAIN)).toBe(gone);
+    const other = createGroup(two, 'Other', ['mei']);
+    expect(deleteGroup(other, 'group-1').active).toBe('group-2');
+  });
+
+  it('loads older saves with only a main group, and repairs damaged groups', () => {
+    for (const text of [oldSave, secondSave]) {
+      const old = parseSave(text, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
+      expect([old.groups, old.active]).toEqual([[], MAIN]);
+      expect(activeGroup(old).routine).toEqual(JSON.parse(text).routine);
+    }
+    expect(reread(two)).toEqual(two);
+    const good = { id: 'group-1', name: 'Good', lineUp: ['mei', 'ghost', 'mei', 3], routine: ['saute', 'moonwalk'], ending: 'moonwalk', track: 7, routineName: 'Missing' };
+    const groups = [good, { ...good, name: 'Twin id' }, { ...good, id: 'group-2', name: 'good' }, { ...good, id: MAIN, name: 'Fake' }, { id: 'group-3' }, 5, { id: 'group-4', name: 'Bare' }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+    const students = newGame(1).students;
+    const mended = read({ students, groups, active: 'group-7' });
+    expect(mended.active).toBe(MAIN);
+    expect(mended.groups.map((g) => g.name)).toEqual(['Good', 'Bare', 'A']);
+    expect(mended.groups[0]).toEqual({ id: 'group-1', name: 'Good', lineUp: ['mei'], routine: ['saute'], ending: DEFAULT_ENDING, track: DEFAULT_TRACK, routineName: null });
+    expect(mended.groups[1].lineUp).toEqual([]);
+    expect(read({ students, groups: 'none' }).groups).toEqual([]);
+  });
+
+  it('stays sound through any amount of hiring, leaving and regrouping', () => {
+    const rng = createRng(12);
+    const pick = (n: number) => Math.floor(rng() * n);
+    let s = rich;
+    for (let i = 0; i < 600; i++) {
+      const some = s.students.filter(() => rng() < 0.5).map((d) => d.id);
+      const group = s.groups[pick(3)]?.id ?? 'none';
+      const act = pick(7);
+      if (act === 0) s = hire({ ...s, money: 1e6 });
+      else if (act === 1) s = dismiss(s, s.students[pick(s.students.length)].id);
+      else if (act === 2) s = createGroup(s, suggestName(s), some);
+      else if (act === 3) s = editGroup(s, group, suggestName(s), some);
+      else if (act === 4 && rng() < 0.4) s = deleteGroup(s, group);
+      else if (act === 5) s = chooseGroup(s, allGroups(s)[pick(4)]?.id ?? MAIN);
+      else s = swapPlaces(s, pick(4), pick(4));
+      const team = s.students.map((d) => d.id);
+      expect([...s.lineUp].sort()).toEqual([...team].sort());
+      for (const g of s.groups) expect([new Set(g.lineUp).size, g.lineUp.every((id) => team.includes(id))]).toEqual([g.lineUp.length, true]);
+      expect(s.groups.length).toBeLessThanOrEqual(MAX_GROUPS);
+      expect(whoStandsWhere(s)).not.toContain(-1);
+    }
+    expect(reread(s)).toEqual(s);
   });
 });
 
@@ -647,7 +804,7 @@ describe('saving', () => {
     const state = parseSave(secondSave, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
     const { version, savedRoutines, ...same } = old;
     expect(version).toBe(2);
-    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
+    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], groups: [], active: MAIN, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })) });
     expect(savedRoutines).toHaveLength(2);
     expect(isChanged(state)).toBe(false);
     expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS, TRACK_IDS)).toEqual(state);

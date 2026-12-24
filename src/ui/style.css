@@ -74,6 +74,53 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .section-head .problem { color: var(--velvet-deep); font-weight: 500; }
 .stage-canvas { position: absolute; inset: 0; display: block; }
 
+/* Groups: the choice at the top of each screen, and the dialog */
+.groups { background: var(--panel); border-bottom: 1px solid var(--line); }
+.groups-body { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; padding: 0.5rem 1.5rem; }
+.groups h2 { font-size: 1rem; }
+.group-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.group-choice { padding: 0.3rem 0.8rem; border-radius: 8px; text-align: left; line-height: 1.25; box-shadow: inset 0 0 0 1.5px var(--line); }
+.group-choice b, .group-choice span { display: block; }
+.group-choice span { font-size: 0.85rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.group-choice:hover { background: var(--wall); }
+.group-choice[aria-pressed='true'] { background: var(--velvet); color: #fff; box-shadow: none; }
+.group-choice[aria-pressed='true'] span { color: #fff; }
+.group-choice.empty:not([aria-pressed='true']) { box-shadow: inset 0 0 0 1.5px var(--velvet); }
+.group-choice.empty:not([aria-pressed='true']) span { color: var(--velvet-deep); }
+.group-tools { display: flex; gap: 0.25rem; margin-left: auto; }
+.group-tools .quiet { padding: 0.45rem 0.6rem; font-weight: 600; }
+.group-tools .quiet[aria-disabled] { color: #667085; text-decoration: none; opacity: 0.75; }
+.saved.group-dialog { width: min(36rem, calc(100vw - 1.5rem)); padding: 0; }
+.group-dialog[open] { display: flex; }
+.group-dialog form { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 1rem 1.25rem; }
+.group-dialog .saved-head { margin-bottom: 0.4rem; }
+.group-dialog h2 { overflow-wrap: anywhere; }
+.group-name { display: flex; align-items: center; gap: 0.7rem; font-weight: 600; }
+.group-intro { margin: 0.4rem 0; color: var(--soft); font-size: 0.92rem; }
+.member { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 3.4rem); align-items: center; gap: 0.3rem; padding: 0.2rem 0.5rem; }
+.member > span:not(:first-child) { text-align: center; }
+.member.heads { font-size: 0.85rem; font-weight: 600; color: var(--tone, var(--soft)); }
+.member.heads span { color: var(--tone, var(--soft)); }
+/* Ten dancers scroll here, so the averages and the likely score stay in view. */
+.members { flex: 1 1 auto; min-height: 6.5rem; overflow-y: auto; border-block: 1px solid var(--line); }
+.members .member { min-height: 2.35rem; cursor: pointer; }
+.members li:nth-child(even) { background: #f5f7fa; }
+.members .member:hover { background: var(--wall); }
+.member-name { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+.saved .member-name input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--velvet); }
+.level { display: inline-block; min-width: 2.5rem; padding: 0.05rem 0.3rem; border-radius: 6px; font-weight: 700; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--tone) calc(var(--level) * 55%), #fff); }
+.average { padding-block: 0.45rem 0.3rem; }
+.group-totals p { font-size: 0.88rem; color: var(--soft); }
+.group-totals .forecast, .group-totals p { padding-inline: 0.5rem; }
+.group-foot { display: flex; justify-content: flex-end; align-items: center; gap: 0.6rem; }
+.group-foot .quiet { margin-right: auto; color: var(--velvet-deep); font-weight: 600; }
+.group-foot .question { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nobody:not(:empty) { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.8rem; padding: 1rem; text-align: center; }
+.nobody p { max-width: 26rem; padding: 0.7rem 1rem; border-radius: 10px; background: var(--panel); font-weight: 500; }
+.in-groups { font-size: 0.88rem; font-weight: 600; color: var(--velvet-deep); overflow-wrap: anywhere; }
+.whose { padding: 0.1rem 0.6rem; border-radius: 6px; background: var(--velvet); font-weight: 700; }
+.venue-enter .entering { overflow-wrap: anywhere; margin: 0 0 0.3rem; color: var(--ink); font-weight: 600; }
+
 /* Studio */
 .studio-top { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(23rem, 1fr); }
 .studio-view { position: relative; min-height: clamp(260px, 54vh, 640px); overflow: hidden; background: #cfdbe6; }
@@ -112,7 +159,7 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .primary[aria-disabled='true'] { background: #dfe4ec; color: #667085; }
 .names.many .name-tag { font-size: 0.8rem; padding-inline: 0.4rem; }
 .student h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; }
-.swatch { width: 0.85rem; height: 0.85rem; border-radius: 50%; box-shadow: 0 0 0 1px rgb(20 28 46 / 0.25); }
+.swatch { flex: none; width: 0.85rem; height: 0.85rem; border-radius: 50%; box-shadow: 0 0 0 1px rgb(20 28 46 / 0.25); }
 .student-note { color: var(--soft); font-size: 0.92rem; margin-bottom: 0.6rem; }
 .skill { display: grid; grid-template-columns: 3.7rem 1.7rem 1fr auto; align-items: center; gap: 0.5rem; padding-top: 0.45rem; }
 .skill-name { font-weight: 600; color: var(--tone); }
@@ -244,6 +291,8 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .dialog-status { min-height: 1.4em; margin-top: 0.4rem; font-weight: 600; }
 
 /* Competitions */
+.competitions .groups { margin: 0.8rem 0; border: 0; border-radius: 12px; }
+.competitions .groups-body { padding: 0.8rem 1rem; }
 .competitions, .results { max-width: 1120px; margin: 0 auto; padding: 1.5rem 1.5rem 2.5rem; }
 .venues { display: grid; gap: 0.8rem; }
 .venue { display: grid; grid-template-columns: minmax(0, 1fr) auto 12.5rem; gap: 1rem 2rem; align-items: center; background: var(--panel); border-radius: 12px; padding: 1rem 1.25rem 1rem 6.2rem; position: relative; overflow: hidden; }
@@ -369,7 +418,18 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .slot-name { font-size: 0.88rem; letter-spacing: -0.01em; }
 }
 @media (min-width: 1001px) and (max-height: 800px) {
-  .choreography-top { padding-block: 0.7rem 0.6rem; }
+  .choreography-top { padding-block: 0.4rem 0.45rem; }
+  /* One line, however many groups there are. The routine below shows the full name. */
+  .choreography .groups-body { padding-block: 0.25rem; flex-wrap: nowrap; }
+  .choreography .groups h2, .choreography .group-tools .quiet { white-space: nowrap; }
+  .choreography .group-choices { flex: 1; min-width: 0; flex-wrap: nowrap; }
+  .choreography .group-choice { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; padding-block: 0.15rem; white-space: nowrap; }
+  .choreography .group-choice b { flex: none; max-width: 9rem; }
+  .choreography .group-choice b, .choreography .group-choice span { overflow: hidden; text-overflow: ellipsis; }
+  .choreography .group-tools .quiet { padding-block: 0.15rem; }
+  .move-group h2 { font-size: 1.15rem; }
+  .move-group > p { margin-bottom: 0.25rem; }
+  .move-group ul { gap: 3px; }
   .preview-view { max-height: 31vh; }
   .preview-about { padding-block: 0.6rem 0.7rem; }
   .library { gap: 0.6rem 1rem; }
@@ -429,6 +489,11 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .xp th:first-child { width: 4.4rem; }
   .level-up { display: table; margin: 0.1rem 0 0; }
   .score-scale span { font-size: 0.72rem; }
+  .groups-body { padding-inline: 1rem; }
+  .group-choices { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .group-choice { padding-inline: 0.6rem; overflow-wrap: anywhere; }
+  .group-dialog form { padding: 0.8rem; }
+  .member { grid-template-columns: minmax(0, 1fr) repeat(4, 2.9rem); padding-inline: 0.2rem; }
   .show-title { left: 1rem; max-width: 55%; }
   .score { right: 1rem; }
   .score-number { font-size: 2.4rem; }
