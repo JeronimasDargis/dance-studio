@@ -17,6 +17,7 @@ import { listNames } from './knowing';
 import { CONFUSED_MARK, CONFUSED_NAME, OUTCOME_MARKS, OUTCOME_NAMES } from './labels';
 import { PACKED, roomDepth } from './room';
 import { muteButton, volumeSlider } from './sound';
+import { stackLabels } from './stacking';
 
 export interface Show {
   title: string;
@@ -68,6 +69,10 @@ export function performanceScreen(app: App, show: Show): Screen {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const tags = team.map(() => h('span', { class: 'mistake-tag', hidden: true }));
+  /** The front of the stage first. */
+  const frontFirst = team.map((_, i) => i).sort((a, b) => spots[b].z - spots[a].z);
+  /** How far each label is raised to clear the others, or null while it is hidden. */
+  const raised: (number | null)[] = team.map(() => null);
   const score = h('output', { class: 'score-number' }, '0');
   const gain = h('span', { class: 'score-gain', 'aria-hidden': 'true' });
   // One dot per dancer, left of the line when early and right of it when late.
@@ -215,8 +220,16 @@ export function performanceScreen(app: App, show: Show): Screen {
           if (tag.hidden) return;
           tag.className = `mistake-tag ${lost ? 'confused' : outcome}`;
           tag.textContent = (lost ? short : crowded) ? `${team[i].name} ${lost ? CONFUSED_MARK : OUTCOME_MARKS[outcome]}` : `${team[i].name}: ${(lost ? CONFUSED_NAME : OUTCOME_NAMES[outcome]).toLowerCase()}`;
-          const { x, y } = app.stage.headOnScreen(i);
-          tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+        });
+        const showing = frontFirst.filter((i) => !tags[i].hidden);
+        const boxes = showing.map((i) => ({ ...app.stage.headOnScreen(i), width: tags[i].offsetWidth, height: tags[i].offsetHeight }));
+        const lifts = stackLabels(boxes);
+        raised.forEach((_, i) => tags[i].hidden && (raised[i] = null));
+        showing.forEach((i, k) => {
+          // Glide to a new height rather than jump, except when the label has only just appeared.
+          const from = raised[i] ?? lifts[k];
+          const lift = (raised[i] = from + (lifts[k] - from) * Math.min(1, seconds * 14));
+          tags[i].style.transform = `translate(${boxes[k].x.toFixed(1)}px, ${(boxes[k].y - lift).toFixed(1)}px) translate(-50%, -100%)`;
         });
 
         if (now >= director.totalBeats - 0.4) {
