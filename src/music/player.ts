@@ -1,7 +1,6 @@
-import { BEATS_PER_SECOND } from '../dance/tempo';
-import type { Note } from './arrangement';
 import { Band } from './band';
 import { follow } from './clock';
+import { beatsPerSecond, type Note, type Track } from './score';
 
 const MUTE_KEY = 'dance-studio-muted';
 const VOLUME_KEY = 'dance-studio-volume';
@@ -37,11 +36,11 @@ class Player {
     }
   }
 
-  /** Starts a tune and returns the clock the dance should follow. */
-  play(notes: readonly Note[]): Tune {
+  /** Starts a tune, written for a track, and returns the clock the dance should follow. */
+  play(track: Track, notes: readonly Note[]): Tune {
     this.current?.stop();
-    this.band?.prepare(notes);
-    this.current = new Tune(notes, this.context, this.band, (tune) => {
+    for (const note of notes) if (note.beat < 2) this.band?.prepare(note);
+    this.current = new Tune(track, notes, this.context, this.band, (tune) => {
       // Rest the audio hardware once nothing is playing.
       if (this.current === tune) void this.context?.suspend().catch(() => undefined);
     });
@@ -76,23 +75,31 @@ export class Tune {
   /** Audio time at which beat 0 sounds. Null until sound is running. */
   private origin: number | null = null;
   private next = 0;
+  /** Notes whose sounds are made. The rest are made one a frame during the count-in, so nothing stalls. */
+  private prepared = 0;
   private paused = false;
   private stopped = false;
   private silentFor = 0;
   private lastAudio = -1;
   private channel?: GainNode;
+  /** Beats per second. */
+  private readonly pace: number;
 
   constructor(
+    private readonly track: Track,
     private readonly notes: readonly Note[],
     private readonly ctx: AudioContext | undefined,
     private readonly band: Band | undefined,
     private readonly onSilent: (tune: Tune) => void,
-  ) {}
+  ) {
+    this.pace = beatsPerSecond(track);
+  }
 
   /** Moves on by one frame and returns the beat to draw. It starts a little below 0. */
   advance(seconds: number): number {
     if (this.paused || this.stopped) return this.position;
-    const step = seconds * BEATS_PER_SECOND;
+    while (this.band && this.prepared < this.notes.length && !this.band.prepare(this.notes[this.prepared++]));
+    const step = seconds * this.pace;
     if (!this.soundRunning(seconds)) {
       // Sound can take a moment to start. After that, carry on without it rather than freeze.
       if (this.silentFor > PATIENCE || !this.ctx) {
@@ -106,15 +113,15 @@ export class Tune {
     if (this.origin === null) {
       // At the start, allow for slow speakers so the first click is not cut off. Otherwise join in
       // where the dance has got to.
-      if (this.next === 0 && this.position <= 0) this.position = -RUN_UP - latency * BEATS_PER_SECOND;
-      this.origin = ctx.currentTime - latency - this.position / BEATS_PER_SECOND;
+      if (this.next === 0 && this.position <= 0) this.position = -RUN_UP - latency * this.pace;
+      this.origin = ctx.currentTime - latency - this.position / this.pace;
       this.channel?.disconnect();
-      this.channel = this.band!.channel();
-      const audible = (ctx.currentTime - this.origin) * BEATS_PER_SECOND;
+      this.channel = this.band!.channel(this.track.echo);
+      const audible = (ctx.currentTime - this.origin) * this.pace;
       this.next = this.notes.findIndex((n) => n.beat >= audible);
       if (this.next < 0) this.next = this.notes.length;
     }
-    this.position = follow(this.position, step, (ctx.currentTime - latency - this.origin) * BEATS_PER_SECOND);
+    this.position = follow(this.position, step, (ctx.currentTime - latency - this.origin) * this.pace);
     this.schedule(ctx);
     return this.position;
   }
@@ -160,10 +167,10 @@ export class Tune {
   }
 
   private schedule(ctx: AudioContext): void {
-    const until = (ctx.currentTime + LOOK_AHEAD - this.origin!) * BEATS_PER_SECOND;
+    const until = (ctx.currentTime + LOOK_AHEAD - this.origin!) * this.pace;
     for (; this.next < this.notes.length && this.notes[this.next].beat < until; this.next++) {
       const note = this.notes[this.next];
-      this.band!.play(note, Math.max(ctx.currentTime, this.origin! + note.beat / BEATS_PER_SECOND), this.channel!);
+      this.band!.play(note, Math.max(ctx.currentTime, this.origin! + note.beat / this.pace), this.channel!, this.pace);
     }
   }
 }

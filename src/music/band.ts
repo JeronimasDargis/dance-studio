@@ -1,9 +1,8 @@
 import { createRng } from '../core/rng';
-import { BEATS_PER_SECOND } from '../dance/tempo';
-import type { Note } from './arrangement';
-import { MIX, PAN, RATE, synthesise } from './instruments';
+import { MIX, PAN, RATE, RELEASE, synthesise } from './instruments';
+import type { Note } from './score';
 
-/** Seconds a damped note takes to die away. */
+/** Seconds a damped note takes to die away, unless its instrument says otherwise. */
 const DAMP = 0.09;
 
 /** Plays notes into a Web Audio context. Works the same live or rendered offline. */
@@ -33,35 +32,41 @@ export class Band {
     this.room.connect(wet).connect(this.output);
   }
 
-  /** Makes a tune's sounds ahead of time, so the first bar does not stutter. */
-  prepare(notes: readonly Note[]): void {
-    for (const note of notes) this.sound(note);
+  /** Makes a note's sound ahead of time. Returns false if it was already made. */
+  prepare(note: Note): boolean {
+    const before = this.sounds.size;
+    this.sound(note);
+    return this.sounds.size > before;
   }
 
   /** A fresh channel for one performance. Fading it out silences everything played into it. */
-  channel(): GainNode {
+  channel(echo = 1): GainNode {
     const channel = this.ctx.createGain();
+    const send = this.ctx.createGain();
+    send.gain.value = echo;
     channel.connect(this.output);
-    channel.connect(this.room);
+    channel.connect(send).connect(this.room);
     return channel;
   }
 
-  play(note: Note, when: number, channel: AudioNode): void {
+  /** @param pace beats per second, which sets how long notes last */
+  play(note: Note, when: number, channel: AudioNode, pace: number): void {
     const source = this.ctx.createBufferSource();
     source.buffer = this.sound(note);
     const volume = this.ctx.createGain();
     const level = note.volume * MIX[note.instrument];
     volume.gain.setValueAtTime(level, when);
+    const off = when + (note.length ?? 0) / pace;
+    const release = RELEASE[note.instrument] ?? DAMP;
     if (note.length !== undefined) {
-      const off = when + note.length / BEATS_PER_SECOND;
       volume.gain.setValueAtTime(level, off);
-      volume.gain.exponentialRampToValueAtTime(level * 0.001, off + DAMP);
+      volume.gain.exponentialRampToValueAtTime(level * 0.001, off + release);
     }
     const pan = this.ctx.createStereoPanner();
     pan.pan.value = PAN[note.instrument];
     source.connect(volume).connect(pan).connect(channel);
     source.start(when);
-    if (note.length !== undefined) source.stop(when + note.length / BEATS_PER_SECOND + DAMP);
+    if (note.length !== undefined) source.stop(off + release);
   }
 
   private sound(note: Note): AudioBuffer {

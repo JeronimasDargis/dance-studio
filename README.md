@@ -56,11 +56,21 @@ Every routine finishes on one of five poses, chosen below the moves. It does not
 
 ## Saved routines
 
-Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. A saved routine keeps its ending. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from both earlier versions still load. Routines from before endings get jazz hands, and in saves from before timing each dancer starts at 75% of their average experience in the other skills.
+Use Save, Save as and Saved routines beside the routine's name on the Choreography screen. A saved routine keeps its ending and music. Saved routines are kept with the rest of your progress, and they survive Start again. The game asks before it replaces or deletes a saved routine, or drops one you have not saved. Saves from every earlier version still load. Routines from before endings get jazz hands, those from before there was a choice of music get jazz, and in saves from before timing each dancer starts at 75% of their average experience in the other skills.
 
 ## Music
 
-The band (ride cymbal, brushes, walking bass and vibraphone) is generated in the browser, with no audio files. `src/music/arrangement.ts` holds the tune as plain data: a 16-bar swing in F at 112 beats a minute that goes round until the last move, then a bar that builds to the final chord. `instruments.ts` makes the sounds.
+There are three tracks, all original and generated in the browser, with no audio files. The player picks one below the moves, can listen to a few bars, and the choice is saved with the routine. It never changes the score.
+
+| Track | Tempo | Sound |
+| --- | --- | --- |
+| Jazz (the default) | 112 beats a minute | A swing in F: ride cymbal, brushes, walking bass, vibraphone |
+| Pop | 124 | Dance pop in D: kick on every beat, claps, synth bass, chords and a hook |
+| Classical | 102 | A minor, ending in the major: rippling piano, violins, cellos and plucked basses |
+
+Each is a 16-bar tune that goes round until the last move, then a bar that builds to the final chord. The tempos stay in a range where jumps look neither rushed nor floaty.
+
+To add a track, write a `Track` like the ones in `src/music/jazz.ts`, `pop.ts` and `classical.ts` and list it in `src/music/tracks.ts`. It says what to play in each bar, in the count-in and in the build. New instruments go in `instruments.ts`. Tests check that something marks every beat, that the tune repeats exactly, and that the last chord meets the ending.
 
 The music's clock drives the dance, so they cannot drift apart. If a browser has no sound, the dance keeps its own time. Pausing, or switching tabs, stops both.
 
@@ -124,7 +134,7 @@ To add an ending, add an entry to `src/data/endings.ts`. It must arrive on `ENDI
 | `src/core` | Rules: scoring, mistakes, timing, progression, routine editing, saving |
 | `src/data` | Moves, endings, students, competitions |
 | `src/dance` | Poses, skeleton, keyframe playback, mistakes, and who is where on each beat |
-| `src/music` | The tune, the instruments, playback and the shared clock |
+| `src/music` | The tracks, the instruments, playback and the shared clock |
 | `src/stage` | Three.js: figures, scenery, camera |
 | `src/ui` | Screens and styles |
 | `tools` | Balance simulation and the move gallery |

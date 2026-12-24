@@ -1,12 +1,12 @@
 import { STUDENTS } from '../data/students';
 import { MAX_XP, type GameState, type SavedRoutine } from './progression';
-import { addMove, DEFAULT_ENDING } from './routine';
+import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
 import { cleanName, findSaved } from './savedRoutines';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings. Older saves are brought up to date when read. */
-const VERSION = 3;
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music. Older saves are brought up to date when read. */
+const VERSION = 4;
 export const STARTING_MONEY = 120;
 
 export function newGame(seed: number): GameState {
@@ -15,6 +15,7 @@ export function newGame(seed: number): GameState {
     students: STUDENTS.map((s) => ({ id: s.id, xp: { ...s.startingXp } })),
     routine: [],
     ending: DEFAULT_ENDING,
+    track: DEFAULT_TRACK,
     routineName: null,
     savedRoutines: [],
     medals: {},
@@ -43,9 +44,9 @@ function startingTiming(xp: SkillXp, least: number): number {
 
 /**
  * Reads a save. Anything missing or damaged falls back to its starting value, and
- * moves that no longer exist are dropped. A routine with no ending gets the default. Returns null if it is not a save at all.
+ * moves that no longer exist are dropped. A routine with no ending or music gets the default. Returns null if it is not a save at all.
  */
-export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, MoveType>, knownEndings: ReadonlySet<string>): GameState | null {
+export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, MoveType>, knownEndings: ReadonlySet<string>, knownTracks: ReadonlySet<string>): GameState | null {
   if (!text) return null;
   let raw: unknown;
   try {
@@ -53,7 +54,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   } catch {
     return null;
   }
-  if (!isObject(raw) || ![1, 2, VERSION].includes(raw.version as number)) return null;
+  if (!isObject(raw) || ![1, 2, 3, VERSION].includes(raw.version as number)) return null;
   const fresh = newGame(count(raw.seed, 1));
   const savedStudents = Array.isArray(raw.students) ? raw.students.filter(isObject) : [];
   const students = fresh.students.map((student): Student => {
@@ -75,17 +76,19 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   const readMoves = (moves: unknown) =>
     (Array.isArray(moves) ? moves : []).filter((id): id is string => typeof id === 'string' && knownMoves.has(id)).reduce<string[]>((kept, id) => addMove(kept, id, typeOf), []);
   const readEnding = (ending: unknown) => (typeof ending === 'string' && knownEndings.has(ending) ? ending : DEFAULT_ENDING);
+  const readTrack = (track: unknown) => (typeof track === 'string' && knownTracks.has(track) ? track : DEFAULT_TRACK);
   const savedRoutines: SavedRoutine[] = [];
   for (const entry of Array.isArray(raw.savedRoutines) ? raw.savedRoutines.filter(isObject) : []) {
     const name = cleanName(typeof entry.name === 'string' ? entry.name : '');
     const moves = readMoves(entry.moves);
-    if (name && moves.length && !findSaved(savedRoutines, name)) savedRoutines.push({ name, moves, ending: readEnding(entry.ending) });
+    if (name && moves.length && !findSaved(savedRoutines, name)) savedRoutines.push({ name, moves, ending: readEnding(entry.ending), track: readTrack(entry.track) });
   }
   return {
     money: count(raw.money, fresh.money),
     students,
     routine: readMoves(raw.routine),
     ending: readEnding(raw.ending),
+    track: readTrack(raw.track),
     routineName: (typeof raw.routineName === 'string' && findSaved(savedRoutines, raw.routineName)?.name) || null,
     savedRoutines,
     medals,

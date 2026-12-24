@@ -7,11 +7,16 @@ import { ENDINGS, getEnding, getEndingClip, type EndingDefinition } from '../dat
 import { getClip, getMove, MOVES, typeOf, type MoveDefinition } from '../data/moves';
 import { STUDENTS } from '../data/students';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
-import { BEATS_PER_SECOND } from '../dance/tempo';
+import { player, type Tune } from '../music/player';
+import { arrange, beatsPerSecond, RESOLVE, type Track } from '../music/score';
+import { getTrack, TRACKS } from '../music/tracks';
 import type { App, Screen } from './app';
 import { announce, h, points, refill } from './dom';
 import { TYPE_NAMES, TYPE_NOTES } from './labels';
 import { savedRoutinesDialog } from './savedRoutines';
+
+/** Beats of a track played before its ending when the player listens to it. */
+const PREVIEW_BEATS = 16;
 
 /** What is being dragged: a move from the list, or a place in the routine. */
 type Drag = { kind: 'move'; id: string } | { kind: 'slot'; index: number };
@@ -28,8 +33,19 @@ export function choreographyScreen(app: App): Screen {
   let director = new Director([]);
   let beat = 0;
   const spot = [{ x: 0, z: 0 }];
+  /** True while the text under the dancer describes the music instead of the move. */
+  let aboutMusic = false;
+  const describeTrack = (track: Track, note = 'Style only. The music never changes the score.') => {
+    aboutMusic = true;
+    refill(about, [
+      h('h2', {}, track.name, h('span', { class: 'chip timing' }, 'Music')),
+      h('p', {}, track.description),
+      h('p', { class: 'preview-facts' }, `${track.bpm} beats a minute. ${note}`),
+    ]);
+  };
   const play = (what: MoveDefinition | EndingDefinition, next: Director) => {
-    if (what === shown && director.totalBeats > COUNT_IN) return false;
+    if (what === shown && director.totalBeats > COUNT_IN && !aboutMusic) return false;
+    aboutMusic = false;
     shown = what;
     director = next;
     beat = COUNT_IN - 0.3;
@@ -155,15 +171,55 @@ export function choreographyScreen(app: App): Screen {
     const element = h('section', { class: `move-group ${type}`, 'aria-labelledby': `group-${type}` }, h('h2', { id: `group-${type}` }, TYPE_NAMES[type]), note, h('ul', {}, moves));
     return { type, note, element, buttons: moves.map((row) => row.querySelector('button')!) };
   });
+  // A preview plays the first bars of a track and then its ending.
+  let listening: Tune | undefined;
+  let listenEnd = 0;
+  const stopListening = () => {
+    listening?.stop(0.4);
+    listening = undefined;
+    drawTracks();
+  };
+  const listen = () => {
+    if (listening) return stopListening();
+    const track = getTrack(app.state.track);
+    if (player.muted) {
+      announce('Music is muted. Unmute it to hear the track.');
+      return describeTrack(track, 'Music is muted. Unmute it at the top to listen.');
+    }
+    describeTrack(track);
+    player.wake();
+    listening = player.play(track, arrange(track, 0, PREVIEW_BEATS));
+    listenEnd = PREVIEW_BEATS + RESOLVE + 5;
+    drawTracks();
+  };
+  const chooseTrack = (track: Track) => {
+    const wasListening = listening !== undefined;
+    describeTrack(track);
+    if (app.state.track !== track.id) {
+      if (wasListening) stopListening();
+      app.update({ ...app.state, track: track.id });
+      announce(`${track.name} is now the music. ${track.description}`);
+      if (wasListening) listen();
+    }
+    drawTracks();
+    drawRoutine();
+  };
+  const tracks = h('div', { class: 'track-choices' });
+  const drawTracks = () =>
+    refill(tracks, [
+      TRACKS.map((t) => h('button', { class: 'ending-choice', 'data-key': `track-${t.id}`, 'data-track': t.id, title: t.description, 'aria-pressed': String(app.state.track === t.id), on: { click: () => chooseTrack(t) } }, t.name)),
+      h('button', { class: 'listen', 'data-key': 'listen', on: { click: listen } }, listening ? 'Stop' : 'Listen'),
+    ]);
+
   const library = h(
     'div',
     { class: 'library' },
     groups.map((g) => g.element),
     h(
-      'section',
-      { class: 'endings ending', 'aria-labelledby': 'group-ending' },
-      h('div', {}, h('h2', { id: 'group-ending' }, 'Ending'), h('p', {}, 'The pose everyone hits on the last chord')),
-      endings,
+      'div',
+      { class: 'finishing' },
+      h('section', { class: 'endings ending', 'aria-labelledby': 'group-ending' }, h('h2', { id: 'group-ending' }, 'Ending'), endings),
+      h('section', { class: 'endings music', 'aria-labelledby': 'group-music' }, h('h2', { id: 'group-music' }, 'Music'), tracks),
     ),
   );
 
@@ -213,6 +269,8 @@ export function choreographyScreen(app: App): Screen {
     drawRoutine('saved');
     drawFull();
     drawEndings();
+    if (listening) stopListening();
+    else drawTracks();
   });
   const save = () => {
     const { routineName } = app.state;
@@ -343,6 +401,7 @@ export function choreographyScreen(app: App): Screen {
   drawRoutine();
   drawFull();
   drawEndings();
+  drawTracks();
   preview(getMove(app.state.routine.at(-1) ?? 'pirouette'));
 
   return {
@@ -359,12 +418,16 @@ export function choreographyScreen(app: App): Screen {
       app.stage.setCast([STUDENTS[2]]);
       const placement = newPlacement();
       app.animate((seconds) => {
-        beat += seconds * BEATS_PER_SECOND;
+        if (listening && (listening.advance(seconds) > listenEnd || player.muted)) stopListening();
+        beat += seconds * beatsPerSecond(getTrack(app.state.track));
         if (beat > director.totalBeats + 0.5) beat = COUNT_IN - 0.4;
         const at = Math.min(beat, director.totalBeats - 0.001);
         app.stage.place(0, director.place(0, at, placement));
         app.stage.render({ x: director.centreAt(at), y: 1.12, width: 2.5, height: 2.75, from: 1.45 });
       });
+    },
+    stop() {
+      listening?.stop(0.4);
     },
   };
 }

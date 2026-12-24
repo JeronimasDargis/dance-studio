@@ -39,7 +39,7 @@ th { font-weight: 600; text-align: left; }
 .leap { --tone: var(--leap); --wash: var(--leap-wash); }
 .jump { --tone: var(--jump); --wash: var(--jump-wash); }
 /* Steps run on the timing skill, so they share its colour. */
-.timing, .step { --tone: var(--timing); --wash: var(--timing-wash); }
+.timing, .step, .music { --tone: var(--timing); --wash: var(--timing-wash); }
 .ending { --tone: var(--velvet); --wash: #fbe5eb; }
 
 /* Buttons */
@@ -114,12 +114,16 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .move-group.closed .move-add { visibility: hidden; }
 .move-group.closed .difficulty { opacity: 0.55; }
 
-.endings { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.5rem 1.25rem; flex-wrap: wrap; }
-.endings h2 { color: var(--tone); font-size: 1.3rem; }
-.endings p { color: var(--soft); font-size: 0.88rem; }
-.ending-choices { flex: 1; min-width: min(100%, 32rem); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.4rem; }
-.ending-choice { min-height: 2.6rem; padding: 0.3rem 0.5rem; border-radius: 8px; background: var(--panel); font-weight: 600; line-height: 1.15; }
+.finishing { grid-column: 1 / -1; display: flex; gap: 0.6rem 1.25rem; flex-wrap: wrap; }
+.endings { flex: 5 1 0; display: flex; align-items: center; gap: 0.5rem 0.8rem; }
+.endings.music { flex-grow: 3.4; }
+.endings h2 { color: var(--tone); font-size: 1.2rem; }
+.ending-choices, .track-choices { flex: 1; display: grid; grid-auto-flow: column; gap: 0.4rem; }
+.track-choices { grid-template-columns: auto auto auto 4.6rem; }
+.ending-choice, .listen { min-height: 2.6rem; padding: 0.3rem 0.5rem; border-radius: 8px; background: var(--panel); font-weight: 600; line-height: 1.15; }
 .ending-choice:hover, .ending-choice:focus-visible { background: var(--wash); }
+.listen { background: none; color: var(--tone); box-shadow: inset 0 0 0 1.5px var(--tone); }
+.listen:hover { background: var(--wash); }
 .ending-choice[aria-pressed='true'] { background: var(--tone); color: #fff; }
 .preview { background: var(--panel); border-radius: 12px; overflow: hidden; align-self: start; }
 .preview-view { position: relative; aspect-ratio: 1 / 0.92; max-height: 44vh; width: 100%; background: #cfdbe6; }
@@ -306,6 +310,11 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 /* Laptops: keep the moves and the endings in view together above the routine. */
 @media (min-width: 1001px) and (max-width: 1380px) {
   .difficulty-bar { display: none; }
+  .finishing { column-gap: 0.9rem; }
+  .endings { column-gap: 0.55rem; }
+  .endings h2 { font-size: 1.05rem; }
+  .ending-choice, .listen { font-size: 0.86rem; padding-inline: 0.3rem; }
+  .track-choices { grid-template-columns: auto auto auto 3.7rem; }
   .slot { padding-inline: 0.45rem; }
   .slot-name { font-size: 0.88rem; letter-spacing: -0.01em; }
 }
@@ -313,8 +322,7 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .choreography-top { padding-block: 0.7rem 0.6rem; }
   .library { gap: 0.6rem 1rem; }
   .move { min-height: 2rem; padding-block: 0.15rem; }
-  .ending-choice { min-height: 2.2rem; }
-  .endings p { display: none; }
+  .ending-choice, .listen { min-height: 2.2rem; }
   .routine { padding-block: 0.55rem 0.6rem; }
   .routine-summary { margin-bottom: 0.5rem; }
 }
@@ -324,6 +332,8 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .preview { order: -1; display: grid; grid-template-columns: minmax(180px, 1fr) 1.4fr; }
   .preview-view { max-height: none; min-height: 100%; }
   .library { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .endings, .endings.music { flex: 1 1 100%; }
+  .endings h2 { width: 4.5rem; }
   .slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .slot.ending { grid-column: 1 / -1; min-height: 0; margin-left: 0; }
   .routine { position: static; }
@@ -343,7 +353,8 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .brand { margin-right: auto; }
   .studio-body, .choreography-top, .competitions, .results { padding-inline: 1rem; }
   .library { grid-template-columns: minmax(0, 1fr); }
-  .ending-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .endings { flex-direction: column; align-items: stretch; }
+  .ending-choices, .track-choices { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .preview { grid-template-columns: minmax(0, 1fr); }
   .preview-view { min-height: 0; aspect-ratio: 1.3; }
   .routine { padding-inline: 1rem; }

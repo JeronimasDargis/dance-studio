@@ -74,6 +74,8 @@ export interface SavedRoutine {
   moves: string[];
   /** The pose it finishes on. */
   ending: string;
+  /** The music it is danced to. */
+  track: string;
 }
 
 export interface GameState {
@@ -83,6 +85,8 @@ export interface GameState {
   routine: string[];
   /** The pose the routine finishes on: an ending id. */
   ending: string;
+  /** The music the routine is danced to: a track id. Style only, with no effect on the score. */
+  track: string;
   /** Name of the saved routine being worked on, or null if it has never been saved. */
   routineName: string | null;
   savedRoutines: SavedRoutine[];

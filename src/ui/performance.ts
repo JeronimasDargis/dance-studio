@@ -4,8 +4,9 @@ import { STUDENTS } from '../data/students';
 import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
 import { COUNT_IN, Director, FORMATION, newPlacement } from '../dance/director';
-import { arrange, FORM } from '../music/arrangement';
 import { player, type Tune } from '../music/player';
+import { arrange } from '../music/score';
+import { getTrack } from '../music/tracks';
 import type { Backdrop } from '../stage/scenery';
 import type { App, Screen } from './app';
 import { announce, h, points } from './dom';
@@ -19,6 +20,8 @@ export interface Show {
   result: PerformanceResult;
   /** The pose the routine finishes on. */
   ending: string;
+  /** The music it is danced to. */
+  track: string;
   onEnd(): void;
 }
 
@@ -28,6 +31,7 @@ const TAG_BEATS = 1.9;
 export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
   const ending = getEnding(show.ending);
+  const track = getTrack(show.track);
   const director = new Director(
     result.moves.map((m) => ({ clip: getClip(m.moveId), outcomes: m.outcomes, timing: m.timing })),
     FORMATION,
@@ -105,8 +109,8 @@ export function performanceScreen(app: App, show: Show): Screen {
       app.stage.setCast(STUDENTS);
       const placement = newPlacement();
       // Start in either half of the tune, so it is not the same eight bars every time.
-      const startBar = result.score % 2 ? FORM.length / 2 : 0;
-      tune = player.play(arrange(COUNT_IN, director.endStart, startBar));
+      const startBar = result.score % 2 ? track.bars / 2 : 0;
+      tune = player.play(track, arrange(track, COUNT_IN, director.endStart, startBar));
       document.addEventListener('visibilitychange', onVisibility);
       let lastBeat = -1;
       let lastMove = -2;

@@ -1,25 +1,6 @@
 import { createRng } from '../core/rng';
+import { BEATS_PER_BAR, RESOLVE, type Add, type Track } from './score';
 
-/**
- * The band's part, as plain data: a relaxed swing in F at the dance's tempo. Pure, so it can be
- * tested and rendered without a browser. One bar is four beats, the length of most moves, so
- * bars and moves line up.
- */
-export type Instrument = 'ride' | 'hat' | 'brush' | 'snare' | 'stick' | 'bass' | 'vibes';
-
-export interface Note {
-  /** Beat it sounds on. Beat 0 is the first click of the count-in. */
-  beat: number;
-  instrument: Instrument;
-  /** MIDI note number, for bass and vibes. */
-  pitch?: number;
-  /** Length in beats before it is damped, for bass and vibes. */
-  length?: number;
-  /** 0 to 1. */
-  volume: number;
-}
-
-export const BEATS_PER_BAR = 4;
 /** Swung quavers: the off-beat comes two thirds of the way through. */
 export const SWING = 2 / 3;
 
@@ -46,7 +27,6 @@ export const FORM: readonly (readonly ChordName[])[] = [
   ['Gm9'], ['C13'], ['Fmaj9'], ['D7b9'], ['Gm9'], ['C13'], ['Am9', 'D7b9'], ['Gm9', 'C13'],
   ['Bbmaj9'], ['Bbm6'], ['Am9'], ['D7b9'], ['Gm9'], ['C13'], ['Fmaj9', 'D7b9'], ['Gm9', 'C13'],
 ];
-export const FORM_BEATS = FORM.length * BEATS_PER_BAR;
 
 /** Where the vibes play chords in each bar: [beat, length]. Mostly space. */
 const COMPING: readonly (readonly (readonly [number, number])[])[] = [
@@ -64,13 +44,9 @@ const FILLS: Readonly<Record<number, readonly (readonly [number, number, number]
   15: [[2, 74, 0.6], [2 + SWING, 76, 0.4], [3 + SWING, 77, 0.4]],
 };
 
-/** One bar of the form, starting at `at`. The same bar always comes out the same, so it loops cleanly. */
-function playBar(bar: number, at: number): Note[] {
+function playBar(write: Add, bar: number): void {
   const rng = createRng(100 + bar);
-  const human = (volume: number) => volume * (0.88 + 0.24 * rng());
-  const notes: Note[] = [];
-  const add = (beat: number, instrument: Instrument, volume: number, rest: Partial<Note> = {}) =>
-    notes.push({ beat: at + beat, instrument, volume: human(volume), ...rest });
+  const add: Add = (beat, instrument, volume, rest) => write(beat, instrument, volume * (0.88 + 0.24 * rng()), rest);
 
   // Ride: ding, ding-a, ding, ding-a. The skip notes are lighter, and one is left out now and then.
   for (const [beat, volume] of [[0, 0.62], [1, 0.8], [1 + SWING, 0.42], [2, 0.62], [3, 0.8], [3 + SWING, 0.42]]) {
@@ -102,27 +78,9 @@ function playBar(bar: number, at: number): Note[] {
     chord.voicing.forEach((pitch, i) => add(beat, 'vibes', i === chord.voicing.length - 1 ? 0.6 : 0.45, { pitch, length }));
   }
   for (const [beat, pitch, length] of FILLS[bar] ?? []) add(beat, 'vibes', 0.62, { pitch, length });
-  return notes;
 }
 
-/** Beats from the end of the last move to the final chord: one bar to build up to it. */
-export const RESOLVE = BEATS_PER_BAR;
-
-/**
- * The whole tune for one performance: four clicks, the form round and round, then a bar that
- * builds up to a last chord, struck as the dancers hit their ending and left to ring.
- *
- * @param countIn beats before the first move
- * @param end beat at which the last move is over
- * @param startBar where in the form to begin, for variety
- */
-export function arrange(countIn: number, end: number, startBar = 0): Note[] {
-  const notes: Note[] = [];
-  for (let beat = 0; beat < countIn; beat++) notes.push({ beat, instrument: 'stick', volume: beat % BEATS_PER_BAR === 0 ? 0.9 : 0.7 });
-  let bar = startBar;
-  for (let at = countIn; at < end; at += BEATS_PER_BAR) notes.push(...playBar(bar++ % FORM.length, at));
-
-  const add = (beat: number, instrument: Instrument, volume: number, rest: Partial<Note> = {}) => notes.push({ beat: end + beat, instrument, volume, ...rest });
+function finish(add: Add): void {
   // The build: C7 walking down to F, the vibes climbing over it, a snare pick-up into the chord.
   const { C13, Fmaj9 } = CHORDS;
   [36, 34, 31, 28].forEach((pitch, beat) => {
@@ -142,5 +100,17 @@ export function arrange(countIn: number, end: number, startBar = 0): Note[] {
   add(RESOLVE, 'ride', 0.95);
   add(RESOLVE, 'snare', 0.7);
   add(RESOLVE, 'hat', 0.6);
-  return notes.sort((a, b) => a.beat - b.beat);
 }
+
+/** A relaxed swing in F for a small jazz band. */
+export const JAZZ: Track = {
+  id: 'jazz',
+  name: 'Jazz',
+  description: 'A relaxed swing with brushes, walking bass and vibes.',
+  bpm: 112,
+  bars: FORM.length,
+  echo: 1,
+  count: (add, beat) => add(0, 'stick', beat % BEATS_PER_BAR === 0 ? 0.9 : 0.7),
+  bar: playBar,
+  finish,
+};

@@ -3,6 +3,7 @@ import { cleanName, deleteRoutine, findSaved, hasUnsavedWork, isCurrent, loadRou
 import { likelyScore } from '../core/scoring';
 import { getEnding } from '../data/endings';
 import { getMove } from '../data/moves';
+import { getTrack } from '../music/tracks';
 import type { App } from './app';
 import { h, plural, points, refill } from './dom';
 
@@ -139,11 +140,11 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
         'div',
         { class: 'saved-about' },
         h('h3', {}, name, same && h('span', { class: 'saved-now' }, 'On the floor now')),
-        h('p', {}, `${moves.map((m) => getMove(m).name).join(', ')}. Ending: ${getEnding(routine.ending).name}.`),
+        h('p', {}, `${moves.map((m) => getMove(m).name).join(', ')}. Ending: ${getEnding(routine.ending).name}. Music: ${getTrack(routine.track).name}.`),
         h('p', {}, `${plural(moves.length, 'move')}, about ${points(likelyScore(moves.map(getMove), state.students))} points with your team today`),
       ),
       open === 'load' && question('The routine you are working on is not saved. Load this one and lose it?', 'Load anyway', 'Keep working', () => load(name, true)),
-      open === 'replace' && question(`Replace the moves in ${name} with the ones you are working on?`, 'Replace', 'Keep it as it is', () => replace(name)),
+      open === 'replace' && question(`Replace ${name} with the routine you are working on?`, 'Replace', 'Keep it as it is', () => replace(name)),
       open === 'delete' && question(`Delete ${name} for good?`, 'Delete', 'Keep it', () => remove(name)),
       !open &&
         h(
@@ -166,7 +167,7 @@ export function savedRoutinesDialog(app: App, onChange: () => void): SavedRoutin
           { class: 'save-form', on: { submit: (e) => (e.preventDefault(), save()) } },
           h('label', { for: 'routine-name' }, 'Save the current routine as'),
           h('div', {}, nameBox, h('button', { class: 'primary', type: 'submit' }, 'Save')),
-          pending?.kind === 'overwrite' && question(`You already have ${findSaved(state.savedRoutines, pending.name)?.name}. Replace its moves and ending?`, 'Replace', 'Pick another name', () => save(true)),
+          pending?.kind === 'overwrite' && question(`You already have ${findSaved(state.savedRoutines, pending.name)?.name}. Replace it with this one?`, 'Replace', 'Pick another name', () => save(true)),
         ),
       state.savedRoutines.length
         ? h('ul', { class: 'saved-list' }, state.savedRoutines.map(row))

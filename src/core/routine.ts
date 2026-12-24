@@ -7,6 +7,8 @@ export const STEP_PLACES = 2;
 export const MAX_ROUTINE = OPEN_PLACES + STEP_PLACES;
 /** What a new routine finishes on, and any routine saved before endings existed. */
 export const DEFAULT_ENDING = 'jazz-hands';
+/** What a new routine is danced to, and any routine saved before there was a choice. */
+export const DEFAULT_TRACK = 'jazz';
 
 /** Looks up a move's type from its id. */
 export type TypeOf = (moveId: string) => MoveType;
