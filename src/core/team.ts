@@ -1,12 +1,13 @@
 import { getProfile, recruit, type StudentProfile } from '../data/students';
 import type { GameState } from './progression';
+import { SKILLS, type Student } from './types';
 
 export const MAX_TEAM = 10;
 export const MIN_TEAM = 1;
 
-/** What the next hire costs. */
-export function hireCost(_teamSize: number): number {
-  return 150;
+/** What the next hire costs a team of this size. It only looks at the size, so letting someone go never pays. */
+export function hireCost(teamSize: number): number {
+  return 40 * teamSize;
 }
 
 /** The team as people, in the same order as their skills. */
@@ -23,6 +24,18 @@ function nextInLine(state: GameState): number {
 
 /** Who would join next. */
 export const nextRecruit = (state: GameState): StudentProfile => recruit(nextInLine(state));
+
+/** The team if the next person joined, as the beginner they are. */
+export function withNext({ students }: GameState): Student[] {
+  return [...students, { id: 'next', xp: { ...recruit(0).startingXp } }];
+}
+
+/** The same, once they have caught up with the average of the others in every skill. */
+export function withNextTrained({ students }: GameState): Student[] {
+  const xp = { ...recruit(0).startingXp };
+  for (const skill of SKILLS) xp[skill] = students.reduce((sum, s) => sum + s.xp[skill], 0) / students.length;
+  return [...students, { id: 'next', xp }];
+}
 
 /** Hires the next person in line, a beginner at everything. Unchanged if the team is full or the money is short. */
 export function hire(state: GameState): GameState {

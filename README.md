@@ -21,7 +21,7 @@ Then open the address it prints, usually http://localhost:5173.
 | `npm run typecheck` | Type check |
 | `npm run build` | Type check, then build into `dist/` |
 | `npm run preview` | Serve the built game |
-| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game`, `-- stuck` or `-- steps` for one part |
+| `npm run balance` | Simulate thousands of performances and print the difficulty curve. Add `-- routines`, `-- game`, `-- stuck`, `-- steps` or `-- team` for one part |
 
 ## How scoring works
 
@@ -32,7 +32,8 @@ The rules are pure functions in `src/core`, with a seeded random source, so the 
 3. **Mistakes.** Each dancer rolls separately for each move. A move is comfortable at skill level `2 × difficulty`. At that level a dancer has about a 78% chance of a clean go. Below it the chance drops quickly and falls become likelier. No one is ever better than 98%.
 4. **What a mistake costs.** A wobble keeps 70% of the points, a stumble 35%, a fall nothing.
 5. **Timing.** Each dancer also rolls for how early or late they are on each move. A beginner can be up to half a beat out, a level 20 dancer about a hundredth of a second. Within a tenth of a beat costs nothing; half a beat out costs 40% of the move's points. Timing has its own dice, so the roll never decides who wobbles or falls.
-6. **Medals.** The team's total is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
+6. **Team size.** The team's score is the average dancer's points times a size bonus (see below). Four dancers is exactly ×4, the sum of their points.
+7. **Medals.** The score is compared with the competition's bronze, silver and gold scores. Any medal opens the next competition.
 
 Only medals pay. Without one a team earns no money, but everyone still gains experience, and the first competition is free to enter, so no studio can get stuck.
 
@@ -42,9 +43,22 @@ Rehearsals are free, cost nothing and earn nothing. They use different dice from
 
 To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
 
+### Team size and hiring
+
+| Dancers | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Size bonus | ×2.8 | ×3.1 | ×3.45 | ×4 | ×4.17 | ×4.37 | ×4.56 | ×4.74 | ×4.91 | ×5.06 |
+| Next hire | £40 | £80 | £120 | £160 | £200 | £240 | £280 | £320 | £360 | full |
+
+Above four, the bonus grows more slowly than the team, so a beginner pulls the score down until they are nearly as good as the rest. A team that has hardly trained and dances the easiest moves is the exception, because a beginner is nearly as good as they are. Below four the bonus falls quickly, so losing the weakest dancer costs points unless they have been left far behind. It stays high enough for one beginner to win the first medal, so nobody gets stuck.
+
+A hire costs £40 for each dancer already there. The price looks only at the size of the team, so letting someone go and hiring again always loses money and skill.
+
+A player who trains wins the final after about 30 competitions with four dancers, and 30 to 34 if they grow to seven or ten, depending on when they start hiring. Growing costs points in the middle of the game and gives a higher top score at the end. `npm run balance -- team` prints the figures.
+
 ## The team
 
-A studio opens with four dancers. It can hire up to ten, each a complete beginner, and let any but the last one go. Leaving is for good: no refund, and the same person never comes back. Everyone in the team performs.
+A studio opens with four dancers. It can hire up to ten, each a complete beginner who costs more than the last, and let any but the last one go. Leaving is for good: no refund, and the same person never comes back. Everyone in the team performs.
 
 `src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a colour with the team. `src/dance/formation.ts` says where each team size stands: two rows up to six dancers and three from seven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
 

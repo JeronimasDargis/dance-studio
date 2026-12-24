@@ -86,6 +86,10 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .joining { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1.5rem; margin-bottom: 1rem; padding: 0.8rem 1rem; border-radius: 12px; border: 1.5px dashed #9aa7b8; }
 .joining h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem; }
 .joining p { color: var(--soft); }
+.forecast { display: flex; flex-wrap: wrap; gap: 0.3rem 1.5rem; }
+.forecast dt { font-size: 0.85rem; color: var(--soft); }
+.forecast dd { font-weight: 800; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.joining .forecast-note { flex-basis: 100%; font-size: 0.88rem; }
 .primary[aria-disabled='true'] { background: #dfe4ec; color: #667085; }
 .names.many .name-tag { font-size: 0.8rem; padding-inline: 0.4rem; }
 .student h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; }
@@ -295,6 +299,10 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
 .score-scale .fill { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--velvet); }
 .score-scale span { position: absolute; top: -0.25rem; padding-top: 1.35rem; font-size: 0.82rem; font-weight: 600; transform: translateX(-50%); white-space: nowrap; }
 .score-scale span::before { content: ''; position: absolute; left: 50%; top: 0; width: 3px; height: 1.2rem; margin-left: -1.5px; border-radius: 2px; background: var(--ink); }
+.make-up { display: flex; flex-wrap: wrap; gap: 0.1rem 1.75rem; margin: 0.35rem 0; font-variant-numeric: tabular-nums; }
+.make-up div { display: flex; gap: 0.45rem; }
+.make-up dt { color: var(--soft); }
+.make-up dd { font-weight: 800; }
 .takings { min-width: 10.5rem; font-variant-numeric: tabular-nums; }
 .takings div { display: flex; justify-content: space-between; gap: 1rem; }
 .takings .total { border-top: 1.5px solid var(--ink); margin-top: 0.25rem; padding-top: 0.25rem; font-weight: 800; font-size: 1.2rem; }
@@ -375,6 +383,7 @@ nav button[aria-current] { color: #fff; background: var(--ink); }
   .studio-view { height: 250px; }
   .names.many .name-tag { font-size: 0.66rem; padding: 0 0.25rem; }
   .joining .primary { width: 100%; }
+  .forecast { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .students.many { grid-template-columns: minmax(0, 1fr); }
   nav { order: 3; width: 100%; }
   nav button { flex: 1; padding-inline: 0.3rem; }

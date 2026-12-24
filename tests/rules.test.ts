@@ -9,12 +9,12 @@ import { newGame, parseSave, serialise } from '../src/core/save';
 import {
   addXp, entryProblem, isUnlocked, MAX_LEVEL, MAX_XP, medalFor, settleCompetition, skillLevel, train, trainingCost, TRAINING_XP, xpEarned, xpForLevel,
 } from '../src/core/progression';
-import { judgePerformance, likelyScore, movePoints, outcomeChances, OUTCOME_SHARE, repeatShare, rollOutcome } from '../src/core/scoring';
+import { judgePerformance, likelyScore, movePoints, outcomeChances, OUTCOME_SHARE, repeatShare, rollOutcome, sizeMultiplier, teamScore } from '../src/core/scoring';
 import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
 import { findProfile, recruit, STUDENTS } from '../src/data/students';
-import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, teamProfiles } from '../src/core/team';
+import { dismiss, hire, hireCost, MAX_TEAM, nextRecruit, teamProfiles, withNext, withNextTrained } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
 
@@ -183,7 +183,7 @@ describe('competitions', () => {
     const state = newGame(1);
     expect(isUnlocked(state, COMPETITIONS, 0)).toBe(true);
     expect(isUnlocked(state, COMPETITIONS, 1)).toBe(false);
-    const score = (n: number) => ({ seed: 0, moves: [], endingTiming: [], score: n, timingCost: 0, perfectScore: n });
+    const score = (n: number) => ({ seed: 0, moves: [], endingTiming: [], score: n, average: n / 4, timingCost: 0, perfectScore: n });
     const gold = settleCompetition(state, first, score(first.targets.gold)).state;
     expect(isUnlocked(gold, COMPETITIONS, 1)).toBe(true);
     const later = settleCompetition(gold, first, score(first.targets.bronze));
@@ -494,6 +494,72 @@ describe('the team', () => {
     expect(damaged.students).toEqual([{ id: 'mei', xp }, { id: 'recruit-2', xp: { turn: 0, leap: 0, jump: 0, timing: 0 } }]);
     expect(read({ students: [] }).students).toEqual(newGame(1).students);
     expect(read({ students: Array.from({ length: 30 }, (_, i) => ({ id: `recruit-${i}`, xp })) }).students).toHaveLength(MAX_TEAM);
+  });
+});
+
+describe('team size and the score', () => {
+  const of = (...levels: number[]): Student[] => levels.map((l, i) => ({ ...team(l)[0], id: `s${i}` }));
+  const best = (students: readonly Student[]) => {
+    const ranked = [...MOVES].sort((a, b) => likelyScore([b], students) - likelyScore([a], students));
+    return ranked.reduce<typeof ranked>((list, m) => (hasRoom(list.map((x) => x.id), m.type, typeOf) ? [...list, m] : list), []);
+  };
+  const likely = (students: readonly Student[]) => likelyScore(best(students), students);
+
+  it('scores a team of four as the sum of its dancers, as it always has', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const result = judgePerformance(routine, of(3, 9, 14, 20), seed);
+      for (const m of result.moves) expect(m.total).toBe(m.points.reduce((a, b) => a + b, 0));
+      expect(result.score).toBe(result.moves.flatMap((m) => m.points).reduce((a, b) => a + b, 0));
+    }
+  });
+
+  it('adds up, whatever the size of the team', () => {
+    for (let size = 1; size <= MAX_TEAM; size++) {
+      const result = judgePerformance(routine, of(...Array(size).fill(8)), size);
+      expect(result.score).toBe(result.moves.reduce((sum, m) => sum + m.total, 0));
+      const dancers = result.moves.flatMap((m) => m.points).reduce((a, b) => a + b, 0) / size;
+      expect(result.average).toBe(Math.round(dancers));
+      expect(Math.abs(result.score - dancers * sizeMultiplier(size))).toBeLessThan(routine.length);
+      expect(result.score).toBeGreaterThan(result.average);
+    }
+  });
+
+  it('gives a bigger bonus to a bigger team, but less than its share', () => {
+    for (let size = 2; size <= MAX_TEAM; size++) expect(sizeMultiplier(size)).toBeGreaterThan(sizeMultiplier(size - 1));
+    for (let size = 5; size <= MAX_TEAM; size++) expect(teamScore(100 * size, size)).toBeLessThan(100 * size);
+  });
+
+  it('drops when a beginner joins and rises once they catch up', () => {
+    const fresh = newGame(1);
+    expect(likelyScore(best(fresh.students), withNext(fresh))).toBeLessThan(likely(fresh.students));
+    for (let size = 4; size < MAX_TEAM; size++) {
+      // Below level 4 a beginner is nearly as good as the rest, so there is little to lose.
+      for (const level of [4, 6, 10, 15, 20]) {
+        const state = { ...fresh, students: of(...Array(size).fill(level)) };
+        expect(likely(withNext(state))).toBeLessThan(likely(state.students));
+        expect(likely(withNextTrained(state))).toBeGreaterThan(likely(state.students));
+      }
+    }
+  });
+
+  it('is no better for dropping the weakest of four, unless they were left far behind', () => {
+    const { students } = newGame(1);
+    for (const s of students) expect(likely(students.filter((o) => o !== s))).toBeLessThan(likely(students) * 0.9);
+    for (const level of [2, 4, 8, 12, 16, 20]) {
+      for (const weakest of [level, Math.ceil(level * 0.6)]) {
+        const four = of(level, level, level, weakest);
+        for (const keep of [3, 2, 1]) expect(likely(four.slice(0, keep))).toBeLessThan(likely(four));
+      }
+    }
+  });
+
+  it('charges more for each hire, and never pays for letting someone go', () => {
+    for (let size = 2; size < MAX_TEAM; size++) expect(hireCost(size)).toBeGreaterThan(hireCost(size - 1));
+    const state = { ...newGame(1), money: 5000 };
+    const again = hire(dismiss(state, 'mei'));
+    expect(again.students).toHaveLength(4);
+    expect(again.money).toBeLessThan(state.money);
+    expect(likely(again.students)).toBeLessThan(likely(state.students));
   });
 });
 

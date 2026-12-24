@@ -1,12 +1,20 @@
 import { MAX_LEVEL, skillLevel, train, trainingCost } from '../core/progression';
-import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, teamProfiles } from '../core/team';
-import { SKILLS, type Skill, type Student } from '../core/types';
+import { hasRoom } from '../core/routine';
+import { likelyScore, sizeMultiplier } from '../core/scoring';
+import { dismiss, hire, hireCost, MAX_TEAM, MIN_TEAM, nextRecruit, teamProfiles, withNext, withNextTrained } from '../core/team';
+import { SKILLS, TRICK_TYPES, type Skill, type Student } from '../core/types';
+import { getMove, MOVES, typeOf } from '../data/moves';
 import { getProfile } from '../data/students';
 import { idle, newPlacement } from '../dance/director';
 import { floorHeight } from '../dance/skeleton';
 import type { App, Screen } from './app';
-import { announce, h, money, plural, refill } from './dom';
+import { announce, h, money, plural, points, refill } from './dom';
 import { SKILL_NAMES } from './labels';
+
+/** Stands in for the player's routine until they make one: the easiest moves that fill every place. */
+const SIMPLE_ROUTINE = [...MOVES]
+  .sort((a, b) => a.difficulty - b.difficulty || TRICK_TYPES.indexOf(a.type as never) - TRICK_TYPES.indexOf(b.type as never))
+  .reduce<typeof MOVES[number][]>((routine, move) => (hasRoom(routine.map((m) => m.id), move.type, typeOf) ? [...routine, move] : routine), []);
 
 /** Up to this many stand in one line. More than that and they stand in two. */
 const ONE_LINE = 5;
@@ -67,6 +75,9 @@ export function studioScreen(app: App): Screen {
     draw(`remove-${students[Math.min(at, students.length - 1)].id}`);
   };
 
+  const likely = (students: readonly Student[]) => likelyScore(app.state.routine.length ? app.state.routine.map(getMove) : SIMPLE_ROUTINE, students);
+  const withRoutine = () => (app.state.routine.length ? 'With your current routine' : 'With a simple routine');
+
   const draw = (focusKey?: string) => {
     const { students } = app.state;
     heading.textContent = students.length === 1 ? 'Your only dancer' : `Your ${students.length} dancers`;
@@ -77,12 +88,20 @@ export function studioScreen(app: App): Screen {
 
   function joinPanel() {
     const { students, money: funds } = app.state;
-    if (students.length >= MAX_TEAM) return [h('div', {}, h('h2', { id: 'joining-title' }, 'The team is full'), h('p', {}, `${MAX_TEAM} dancers is the most a studio can have.`))];
+    if (students.length >= MAX_TEAM) return [h('div', {}, h('h2', { id: 'joining-title' }, 'The team is full'), h('p', {}, `${MAX_TEAM} dancers is the most a studio can have. Your size bonus is ${times(students.length)}.`))];
     const next = nextRecruit(app.state);
     const cost = hireCost(students.length);
     const short = cost > funds;
     return [
       h('div', {}, h('h2', { id: 'joining-title' }, h('i', { class: 'swatch', style: `background:${next.look.top}` }), `${next.name} wants to join`), h('p', {}, `${next.note}. A beginner, level 1 in every skill.`)),
+      h(
+        'dl',
+        { class: 'forecast' },
+        fact('Likely score now', points(likely(students))),
+        fact(`When ${next.name} joins`, points(likely(withNext(app.state)))),
+        fact('Once they catch up', points(likely(withNextTrained(app.state)))),
+        fact('Size bonus', `${times(students.length)} to ${times(students.length + 1)}`),
+      ),
       h(
         'button',
         {
@@ -98,6 +117,7 @@ export function studioScreen(app: App): Screen {
         },
         `Hire ${next.name} for ${money(cost)}`,
       ),
+      h('p', { class: 'forecast-note' }, `${withRoutine()}. A score is the average dancer's points times the size bonus. Each hire costs ${money(hireCost(1))} for every dancer you already have.`),
     ];
   }
 
@@ -124,6 +144,7 @@ export function studioScreen(app: App): Screen {
         'div',
         { class: 'leaving', role: 'group', 'aria-label': `Remove ${name}?`, on: { keydown: (e) => void (e.key === 'Escape' && ask(null, `remove-${id}`)) } },
         h('p', {}, `Remove ${name}? They leave for good, with everything they have learned, and there is no refund.`),
+        h('p', {}, `${withRoutine()}, your likely score goes from ${points(likely(app.state.students))} to `, h('b', {}, points(likely(app.state.students.filter((s) => s.id !== id)))), `. Size bonus ${times(app.state.students.length)} to ${times(app.state.students.length - 1)}.`),
         h(
           'div',
           { class: 'actions' },
@@ -181,6 +202,9 @@ export function studioScreen(app: App): Screen {
     },
   };
 }
+
+const times = (teamSize: number) => `×${sizeMultiplier(teamSize)}`;
+const fact = (name: string, value: string) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
 
 /** Arrow keys move between classes: up and down through the team, left and right through one dancer's skills. */
 function moveBetweenClasses(e: KeyboardEvent): void {

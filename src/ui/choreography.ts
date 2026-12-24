@@ -1,7 +1,7 @@
 import { skillLevel } from '../core/progression';
 import { addMove, hasRoom, OPEN_PLACES, placesUsed, removeMove, reorderMove, STEP_PLACES } from '../core/routine';
 import { hasUnsavedWork, isChanged, saveRoutine } from '../core/savedRoutines';
-import { likelyScore, movePoints, outcomeChances } from '../core/scoring';
+import { likelyScore, movePoints, outcomeChances, teamScore } from '../core/scoring';
 import { teamProfiles } from '../core/team';
 import { MOVE_TYPES, skillFor, type MoveType } from '../core/types';
 import { ENDINGS, getEnding, getEndingClip, type EndingDefinition } from '../data/endings';
@@ -65,7 +65,7 @@ export function choreographyScreen(app: App): Screen {
     refill(about, [
       h('h2', {}, move.name, h('span', { class: `chip ${move.type}` }, TYPE_NAMES[move.type].slice(0, -1))),
       h('p', {}, move.description),
-      h('p', { class: 'preview-facts' }, `Difficulty ${move.difficulty} of 10. Worth up to ${movePoints(move.difficulty) * team.length} points.`),
+      h('p', { class: 'preview-facts' }, `Difficulty ${move.difficulty} of 10. Worth up to ${teamScore(movePoints(move.difficulty) * team.length, team.length)} points.`),
       h(
         'dl',
         { class: team.length > 4 ? 'chances many' : 'chances', 'aria-label': 'Chance of a clean go' },

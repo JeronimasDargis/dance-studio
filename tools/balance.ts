@@ -1,12 +1,13 @@
 /**
  * Plays thousands of simulated performances to check the difficulty curve. Run with `npm run balance`, or one part
- * of it with `npm run balance -- routines`, `game`, `stuck` or `steps`.
+ * of it with `npm run balance -- routines`, `game`, `stuck`, `steps` or `team`.
  */
 import { entryProblem, isUnlocked, medalFor, settleCompetition, skillLevel, train, trainingCost, xpForLevel, type GameState } from '../src/core/progression';
 import { createRng, mixSeed } from '../src/core/rng';
 import { hasRoom, OPEN_PLACES } from '../src/core/routine';
 import { newGame } from '../src/core/save';
-import { judgePerformance, likelyScore } from '../src/core/scoring';
+import { judgePerformance, likelyScore, sizeMultiplier } from '../src/core/scoring';
+import { dismiss, hire, hireCost, MAX_TEAM } from '../src/core/team';
 import { OUTCOMES, SKILLS, TRICK_TYPES, type Outcome, type Skill, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { MOVES, typeOf, type MoveDefinition } from '../src/data/moves';
@@ -70,18 +71,44 @@ function routines() {
   for (const level of [4, 6, 8, 10, 12, 14, 16, 18, 20]) summarise(`level ${level} team`, team(level), bestRoutine(team(level)));
 }
 
-/** Someone who picks sensible routines and spends all their money on the weakest skills. */
-function playThrough(seed: number, trains: boolean, steps?: number) {
+/** How a player runs their team: how many they want, and the competition after which they start hiring. */
+interface Plan {
+  size: number;
+  from: number;
+}
+
+const likelyBest = (students: readonly Student[]) => likelyScore(bestRoutine(students), students);
+
+/** Lets the least useful dancers go until `size` are left. */
+function cutTo(state: GameState, size: number): GameState {
+  while (state.students.length > size) {
+    const without = state.students.map((s) => dismiss(state, s.id));
+    state = without.reduce((a, b) => (likelyBest(b.students) > likelyBest(a.students) ? b : a));
+  }
+  return state;
+}
+
+/**
+ * Someone who picks sensible routines and spends all their money on the weakest skills. With a plan they also hire,
+ * one at a time: they save for the next once the last is raising the score. A plan plays on after winning the final,
+ * to show where each choice ends up.
+ */
+function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan) {
   let state: GameState = { ...newGame(seed), routine: [] };
+  if (plan) state = cutTo(state, plan.size);
+  const likelyAt: number[] = [];
+  const hires: { id: string; at: number; change: number; paysAt?: number }[] = [];
   const firstGold: number[] = [];
   const firstMedal: number[] = [];
   const entries = COMPETITIONS.map(() => 0);
   let danced = 0;
   let earlyMoney = 0;
+  let won = Infinity;
   for (let n = 1; n <= 150; n++) {
     const routine = bestRoutine(state.students, steps);
     if (entryProblem(routine.map((m) => m.type))) throw new Error('bad routine');
     const likely = likelyScore(routine, state.students);
+    likelyAt[n] = likely;
     let pick = 0;
     COMPETITIONS.forEach((c, i) => {
       if (isUnlocked(state, COMPETITIONS, i) && state.money >= c.entryFee && likely >= c.targets.bronze) pick = i;
@@ -95,9 +122,23 @@ function playThrough(seed: number, trains: boolean, steps?: number) {
     if (medal) firstMedal[pick] ??= n;
     if (medal === 'gold') firstGold[pick] ??= n;
     state = settled.state;
-    if (medal === 'gold' && pick === COMPETITIONS.length - 1) return { n, firstMedal, firstGold, entries, earlyMoney, steps: danced / n };
-    while (trains) {
-      const reserve = COMPETITIONS[pick].entryFee;
+    if (medal === 'gold' && pick === COMPETITIONS.length - 1) won = Math.min(won, n);
+    if (won < Infinity && n >= (plan ? 50 : 0)) return { n: won, firstMedal, firstGold, entries, earlyMoney, steps: danced / n, likelyAt, hires };
+    const reserve = COMPETITIONS[pick].entryFee;
+    let saving = 0;
+    const last = hires.at(-1);
+    if (last && !last.paysAt && likelyBest(state.students) > likelyBest(state.students.filter((s) => s.id !== last.id))) last.paysAt = n;
+    if (plan && n >= plan.from && state.students.length < plan.size) {
+      if (!last || last.paysAt) {
+        const cost = hireCost(state.students.length);
+        if (state.money - reserve >= cost) {
+          const before = likelyBest(state.students);
+          state = hire(state);
+          hires.push({ id: state.students.at(-1)!.id, at: n, change: likelyBest(state.students) / before - 1 });
+        } else saving = cost;
+      }
+    }
+    while (trains && !saving) {
       let best: { id: string; type: Skill; cost: number } | undefined;
       for (const s of state.students) {
         for (const type of SKILLS) {
@@ -109,12 +150,61 @@ function playThrough(seed: number, trains: boolean, steps?: number) {
       state = train(state, best.id, best.type);
     }
   }
-  return { n: Infinity, firstMedal, firstGold, entries, earlyMoney, steps: danced / 150 };
+  return { n: Infinity, firstMedal, firstGold, entries, earlyMoney, steps: danced / 150, likelyAt, hires };
 }
 const median = (xs: number[]) => {
   const s = [...xs].map((x) => x ?? Infinity).sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)];
 };
+const players = (count: number, plan?: Plan) => {
+  const rng = createRng(9);
+  return Array.from({ length: count }, () => playThrough(Math.floor(rng() * 1e9), true, undefined, plan));
+};
+
+/** What the size of the team is worth, what hiring costs, and how long each choice takes to win the final. */
+function teamSizes() {
+  console.log('\nTeam size: the score is the average dancer times the size bonus');
+  for (let size = 1; size <= MAX_TEAM; size++) {
+    const students = (level: number) => Array.from({ length: size }, (_, i) => ({ ...team(level)[0], id: `s${i}` }));
+    const beginner = { ...newGame(1).students[0], id: 'new', xp: { turn: 0, leap: 0, jump: 0, timing: 0 } };
+    const scores = [6, 12, 20].map((l) => {
+      const joined = size < MAX_TEAM ? ` (${likelyBest([...students(l), beginner])} with a beginner)` : '';
+      return `level ${l}: ${likelyBest(students(l))}${joined}`;
+    });
+    console.log(`  ${String(size).padStart(2)}  x${sizeMultiplier(size).toFixed(2)}  next hire ${size < MAX_TEAM ? `£${hireCost(size)}` : 'none'}`.padEnd(32) + scores.join('   '));
+  }
+  console.log('\nLetting the weakest go, starting team: ' + [4, 3, 2, 1].map((n) => `${n} left ${likelyBest(cutTo(newGame(1), n).students)}`).join(', '));
+  console.log('  How weak the fourth dancer must be, next to three others, before the team does better without them:');
+  for (const level of [4, 8, 12, 16, 20]) {
+    const three = team(level).slice(0, 3);
+    const alone = likelyBest(three);
+    let worst = 1;
+    while (worst < level && likelyBest([...three, team(worst)[3]]) < alone) worst++;
+    console.log(`    three at level ${String(level).padStart(2)}: ${worst === 1 ? 'never, even at level 1' : `below level ${worst}`}`);
+  }
+  const count = 100;
+  const four = players(count, { size: 4, from: 1 });
+  const mark = [5, 10, 15, 20, 25, 30, 40, 50];
+  const typical = (runs: typeof four, n: number) => median(runs.map((r) => r.likelyAt[n] ?? Infinity));
+  console.log(`\nCompetitions to win the final (median of ${count} players who train), and likely score after ${mark.join(', ')}`);
+  const plans: [string, Plan][] = [
+    ['cut to 1', { size: 1, from: 1 }], ['cut to 2', { size: 2, from: 1 }], ['cut to 3', { size: 3, from: 1 }], ['stay at 4', { size: 4, from: 1 }],
+    ...[1, 8, 15].flatMap((from) => [5, 7, 10].map((size): [string, Plan] => [`grow to ${size}, hiring from ${from}`, { size, from }])),
+  ];
+  for (const [label, plan] of plans) {
+    const runs = players(count, plan);
+    const wins = runs.map((r) => r.n).sort((a, b) => a - b);
+    const hires = runs.flatMap((r) => r.hires);
+    const paid = hires.filter((x) => x.paysAt);
+    let line = `  ${label.padEnd(27)} ${wins[count / 2]} (10-90%: ${wins[count * 0.1]}-${wins[count * 0.9]})  ${mark.map((n) => typical(runs, n)).join(' ')}`;
+    if (hires.length) {
+      const level = Array.from({ length: 50 }, (_, i) => i + 1).find((n) => n > plan.from + 1 && typical(runs, n) >= typical(four, n) && typical(four, n) < Infinity);
+      line += `  a hire changes the score ${(median(hires.map((x) => x.change)) * 100).toFixed(0)}% at first (${Math.round((hires.filter((x) => x.change < 0).length / hires.length) * 100)}% of hires lower it), raises it after ${median(paid.map((x) => x.paysAt! - x.at))}, level with staying at 4 at ${level ?? 'no point in 50'}`;
+    }
+    console.log(line);
+  }
+}
+
 function game() {
   for (const trains of [true, false]) {
     const rng = createRng(9);
@@ -141,18 +231,30 @@ function stuck() {
     while (routine.length < OPEN_PLACES) routine.push(pick(MOVES));
     return routine;
   };
-  const hopeless: [string, (seed: number) => MoveDefinition[]][] = [
+  const alone = cutTo(newGame(1), 1).students;
+  const beginner: Student[] = [{ ...start[0], xp: { turn: 0, leap: 0, jump: 0, timing: 0 } }];
+  let crowd: GameState = newGame(1);
+  while (crowd.students.length < MAX_TEAM) crowd = hire({ ...crowd, money: 1e4 });
+  const hopeless: [string, (seed: number) => MoveDefinition[], Student[]?][] = [
     ['sensible routine, step places used', () => bestRoutine(start)],
     ['sensible routine, eight moves', () => bestRoutine(start, 0)],
     ['easiest moves only', () => easy],
     ['eight moves picked at random', (seed) => random(createRng(seed))],
     ['hardest moves only', () => hard],
+    ['ten dancers, all untrained', () => bestRoutine(crowd.students), crowd.students],
+    ['ten dancers, random moves', (seed) => random(createRng(seed)), crowd.students],
+    ['one dancer left', () => bestRoutine(alone), alone],
+    ['one dancer left, eight moves', () => bestRoutine(alone, 0), alone],
+    ['one dancer left, random moves', (seed) => random(createRng(seed)), alone],
+    ['one dancer left, hardest moves', () => hard, alone],
+    ['one new hire left', () => bestRoutine(beginner), beginner],
+    ['one new hire left, random moves', (seed) => random(createRng(seed)), beginner],
   ];
-  for (const [label, choose] of hopeless) {
+  for (const [label, choose, students = start] of hopeless) {
     const waits = Array.from({ length: 2000 }, (_, i) => {
       const seed = mixSeed(i, 5);
       const routine = choose(seed);
-      let state: GameState = { ...newGame(seed), money: 0 };
+      let state: GameState = { ...newGame(seed), money: 0, students };
       for (let n = 1; n <= 300; n++) {
         const settled = settleCompetition(state, COMPETITIONS[0], judgePerformance(routine, state.students, mixSeed(seed, n)));
         if (settled.reward.medal) return n;
@@ -192,6 +294,6 @@ function steps() {
 
 /** The project has no Node types, and this is all it needs from them. */
 declare const process: { argv: string[] };
-const parts = { routines, game, stuck, steps };
+const parts = { routines, game, stuck, steps, team: teamSizes };
 const wanted = process.argv.slice(2).filter((a) => a in parts) as (keyof typeof parts)[];
 for (const part of wanted.length ? wanted : (Object.keys(parts) as (keyof typeof parts)[])) parts[part]();
