@@ -80,11 +80,14 @@ export function reviewScreen(app: App, result: PerformanceResult, after: Rehears
       rehearsalHead(app, result, team.length, after.notes),
       h('section', { class: 'panel', 'aria-labelledby': 'notes-title' }, h('h2', { id: 'notes-title' }, 'What came of your notes'), notesOutcome(after.given, team)),
       h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key(anyConfused(result)), confusionNote(result)),
-      h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), timingTable(result, team)),
+      h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), nobodyKnew(result) ? h('p', { class: 'xp-note' }, 'Everyone was still learning this dance, so nobody could keep time. Rehearse it again to see how they do.') : timingTable(result, team)),
       afterRehearsal(app),
     ),
   };
 }
+
+/** Whether the whole dance was new to all of them, which leaves nothing to say about their timing. */
+const nobodyKnew = (result: PerformanceResult) => result.endingConfused.every(Boolean) && result.moves.every((m) => m.confused.every(Boolean));
 
 function notesOutcome(given: Record<string, PastNote>, team: readonly StudentProfile[]): HTMLElement {
   const told = team.filter((s) => given[s.id]);

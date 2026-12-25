@@ -1,10 +1,12 @@
 /**
  * Plays thousands of simulated performances to check the difficulty curve. Run with `npm run balance`, or one part
- * of it with `npm run balance -- routines`, `game`, `stuck`, `steps`, `team`, `groups`, `studio` or `rehearsals`.
+ * of it with `npm run balance -- routines`, `game`, `stuck`, `steps`, `team`, `groups`, `studio`, `rehearsals` or `notes`.
+ * `npm run balance -- notes targets=350,700,1000,1300,1600` tries other bronze targets, keeping the steps to silver and gold.
  */
-import { finishRehearsal, fillRegister, openRegister } from '../src/core/attendance';
-import { changeWork, createGroup, dancersIn, deleteGroup, MAIN, MAX_IN_GROUP, MAX_STUDIO } from '../src/core/groups';
-import { groupKnowledge, knowsAll } from '../src/core/knowledge';
+import { finishRehearsal, fillRegister, openRegister, whoIsHere } from '../src/core/attendance';
+import { activeGroup, changeWork, createGroup, dancersIn, deleteGroup, MAIN, MAX_IN_GROUP, MAX_STUDIO } from '../src/core/groups';
+import { danceOf, groupKnowledge, knowledgeOf, knowsAll } from '../src/core/knowledge';
+import { canHaveNote, changeDraft, finishNotes, MAX_IMPROVEMENTS, openNotes, rehearsalResult, struggles } from '../src/core/notes';
 import { entryProblem, isUnlocked, medalFor, settleCompetition, skillLevel, train, trainingCost, xpForLevel, type GameState } from '../src/core/progression';
 import { createRng, mixSeed } from '../src/core/rng';
 import { hasRoom, OPEN_PLACES } from '../src/core/routine';
@@ -13,7 +15,7 @@ import { judgePerformance, likelyScore, sizeMultiplier } from '../src/core/scori
 import { dismiss, hire, hireCost } from '../src/core/team';
 import { OUTCOMES, SKILLS, TRICK_TYPES, type Outcome, type Skill, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
-import { MOVES, typeOf, type MoveDefinition } from '../src/data/moves';
+import { getMove, MOVES, typeOf, type MoveDefinition } from '../src/data/moves';
 
 /**
  * The highest-scoring routine on paper, with at least one of each trick and no repeats.
@@ -88,11 +90,41 @@ interface Plan {
    * until nobody has it to learn. Left out, everyone always knows every dance.
    */
   rehearses?: 'never' | 'once' | 'until';
+  /**
+   * Writes everyone a note before each competition. `accurate` sees every struggle and writes about nothing else, and
+   * `half` spots each one half the time. `guess` asks for three skills at random without looking. `hopeless` rehearses the
+   * hardest moves there are, so that everyone struggles, before the dance itself.
+   */
+  notes?: 'accurate' | 'half' | 'guess' | 'hopeless';
   /** Stops at the final, as somebody without a plan does. */
   stops?: boolean;
   /** The classes worth paying for. Everything, if left out. */
   classes?: (state: GameState, student: Student, skill: Skill) => boolean;
 }
+
+/** One rehearsal of the active group's dance, with the notes that follow it. */
+function rehearse(state: GameState, notes: Plan['notes'], rng: () => number): GameState {
+  state = fillRegister(openRegister(state));
+  if (!notes) return finishRehearsal(state);
+  const n = state.rehearsalsDanced + 1;
+  const cast = whoIsHere(state);
+  state = finishRehearsal(openNotes({ ...state, rehearsalsDanced: n }, n, cast, knowledgeOf(state, danceOf(activeGroup(state)), cast)));
+  const result = rehearsalResult(state, state.openNotes!, getMove);
+  cast.forEach(({ id }, i) => {
+    if (!canHaveNote(state, id)) return;
+    const seen = struggles(result, i).filter(() => notes !== 'half' || rng() < 0.5);
+    const about = notes === 'guess' ? [...SKILLS].map((skill) => ({ skill, lot: rng() })).sort((a, b) => a.lot - b.lot).map((x) => x.skill) : seen;
+    // Nothing to say yet, so their note is kept for the next rehearsal.
+    if (about.length) state = changeDraft(state, id, { text: 'note', skills: about.slice(0, MAX_IMPROVEMENTS) });
+  });
+  const levels = () => state.students.reduce((sum, s) => sum + SKILLS.reduce((t, k) => t + skillLevel(s.xp[k]), 0), 0);
+  const before = levels();
+  state = finishNotes(state, result).state;
+  noteLevels += levels() - before;
+  return state;
+}
+/** Levels gained from notes by the player being simulated. */
+let noteLevels = 0;
 
 /** Puts whichever group is likely to score best on stage, using the game's own rules for groups. */
 function choosePerformers(state: GameState, { squads, neverMain }: Plan): GameState {
@@ -137,6 +169,9 @@ function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan)
   let rehearsals = 0;
   let newDances = 0;
   let unready = 0;
+  noteLevels = 0;
+  let levelsFromNotes = 0;
+  const chance = createRng(mixSeed(seed, 0xa07e));
   /** The competition after which the studio first had this many dancers. */
   const grewTo: number[] = [];
   for (let n = 1; n <= 150; n++) {
@@ -145,12 +180,24 @@ function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan)
     if (won === Infinity && dancers.length < state.students.length) small++;
     const routine = bestRoutine(dancers, steps);
     if (entryProblem(routine.map((m) => m.type))) throw new Error('bad routine');
+    if (plan?.notes === 'hopeless') {
+      const work = state;
+      state = rehearse(changeWork(state, { routine: hard.map((m) => m.id) }), 'accurate', chance);
+      state = changeWork(state, { routine: activeGroup(work).routine });
+    }
     if (plan?.rehearses) {
       state = changeWork(state, { routine: routine.map((m) => m.id) });
+      let rehearsed = false;
       const ready = () => groupKnowledge(state).every(knowsAll);
       if (won === Infinity && !ready()) newDances++;
       for (let k = 0; plan.rehearses !== 'never' && !ready() && k < (plan.rehearses === 'once' ? 1 : 50); k++) {
-        state = finishRehearsal(fillRegister(openRegister(state)));
+        state = rehearse(state, plan.notes, chance);
+        if (won === Infinity) rehearsals++;
+        rehearsed = true;
+      }
+      // A dance they all know is run through once more, for the notes.
+      if (plan.notes && !rehearsed) {
+        state = rehearse(state, plan.notes, chance);
         if (won === Infinity) rehearsals++;
       }
       if (won === Infinity && !ready()) unready++;
@@ -172,8 +219,11 @@ function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan)
     if (medal) firstMedal[pick] ??= n;
     if (medal === 'gold') firstGold[pick] ??= n;
     state = settled.state;
-    if (medal === 'gold' && pick === COMPETITIONS.length - 1) won = Math.min(won, n);
-    if (won < Infinity && n >= (plan && !plan.stops ? (plan.until ?? 50) : 0)) return { n: won, firstMedal, firstGold, entries, earlyMoney, steps: danced / n, likelyAt, hires, small, prizes, grewTo, rehearsals, newDances, unready };
+    if (medal === 'gold' && pick === COMPETITIONS.length - 1 && won === Infinity) {
+      won = n;
+      levelsFromNotes = noteLevels;
+    }
+    if (won < Infinity && n >= (plan && !plan.stops ? (plan.until ?? 50) : 0)) return { n: won, firstMedal, firstGold, entries, earlyMoney, steps: danced / n, likelyAt, hires, small, prizes, grewTo, rehearsals, newDances, unready, levelsFromNotes };
     const reserve = COMPETITIONS[pick].entryFee;
     let saving = 0;
     const last = hires.at(-1);
@@ -202,15 +252,15 @@ function playThrough(seed: number, trains: boolean, steps?: number, plan?: Plan)
       state = train(state, best.id, best.type);
     }
   }
-  return { n: Infinity, firstMedal, firstGold, entries, earlyMoney, steps: danced / 150, likelyAt, hires, small, prizes, grewTo, rehearsals, newDances, unready };
+  return { n: Infinity, firstMedal, firstGold, entries, earlyMoney, steps: danced / 150, likelyAt, hires, small, prizes, grewTo, rehearsals, newDances, unready, levelsFromNotes };
 }
 const median = (xs: number[]) => {
   const s = [...xs].map((x) => x ?? Infinity).sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)];
 };
-const players = (count: number, plan?: Plan) => {
+const players = (count: number, plan?: Plan, trains = true) => {
   const rng = createRng(9);
-  return Array.from({ length: count }, () => playThrough(Math.floor(rng() * 1e9), true, undefined, plan));
+  return Array.from({ length: count }, () => playThrough(Math.floor(rng() * 1e9), trains, undefined, plan));
 };
 
 /** What the size of the team is worth, what hiring costs, and how long each choice takes to win the final. */
@@ -257,6 +307,9 @@ function teamSizes() {
   }
 }
 
+/** `npm run balance -- groups 2/4` does the second quarter of them, to share the work between runs. `notes` can be shared out too. */
+const shareOf = () => (process.argv.find((a) => /^\d+\/\d+$/.test(a)) ?? '1/1').split('/').map(Number);
+
 /** Does a sub-group win sooner than the whole team, and is hiring still worth it once there are sub-groups? */
 function groups() {
   const count = 40;
@@ -290,8 +343,7 @@ function groups() {
   ];
   const mark = [5, 10, 15, 20, 25, 30, 40, 50];
   console.log(`\nCompetitions to win the final (median of ${count} players who train), share danced by a sub-group, and likely score after ${mark.join(', ')}`);
-  // `npm run balance -- groups 2/4` does the second quarter of them, to share the work between runs.
-  const [share, shares] = (process.argv.find((a) => /^\d+\/\d+$/.test(a)) ?? '1/1').split('/').map(Number);
+  const [share, shares] = shareOf();
   for (const [label, plan] of plans.filter((_, i) => i % shares === share - 1)) {
     const runs = players(count, plan);
     const wins = runs.map((r) => r.n).sort((a, b) => a - b);
@@ -339,6 +391,26 @@ function rehearsals() {
       console.log(`  ${`${size} dancers, ${label}`.padEnd(48)} ${String(wins[count / 2]).padStart(3)} (10-90%: ${wins[count * 0.1]}-${wins[count * 0.9]})  ${rehearses ? `${typical((r) => r.newDances)} new, ${typical((r) => r.rehearsals)} rehearsals, ${typical((r) => r.unready)} with somebody confused` : ''}`);
       if (rehearses === 'never') console.log(`      first medal at each competition: ${COMPETITIONS.map((c, i) => `${c.name} ${typical((r) => r.firstMedal[i])}`).join(', ')}`.replaceAll('Infinity', 'never'));
     }
+  }
+}
+
+/** How far notes shorten the road, for players who write them well, badly or not at all, with and without training. */
+function notes() {
+  const [share, shares] = shareOf();
+  console.log(`\nTargets for bronze, silver and gold: ${COMPETITIONS.map((c) => Object.values(c.targets).join('/')).join('  ')}`);
+  console.log('Competitions to win the final, first medal at each competition, rehearsals and levels gained from notes on the way');
+  const ways: [string, Plan['notes'], boolean][] = [
+    ['trains, accurate notes', 'accurate', true], ['trains, spots half of it', 'half', true], ['trains, guesses', 'guess', true], ['trains, never writes', undefined, true],
+    ['accurate notes, never trains', 'accurate', false], ['neither', undefined, false], ['trains, hopeless rehearsals', 'hopeless', true],
+  ];
+  const all = [[4, 100], [10, 30], [15, 20]].flatMap(([size, count]) => ways.map(([label, notes, trains]) => ({ size, count, label, notes, trains })));
+  for (const { size, count, label, notes, trains } of all.filter((_, i) => i % shares === share - 1)) {
+    const runs = players(count, { size, from: size === 4 ? 1 : 8, stops: true, rehearses: 'until', notes }, trains);
+    const wins = runs.map((r) => r.n).sort((a, b) => a - b);
+    console.log(
+      `  ${`${size} dancers, ${label}`.padEnd(40)} ${String(wins[count / 2]).padStart(3)} (10-90%: ${wins[count * 0.1]}-${wins[count * 0.9]})  medals at ${COMPETITIONS.map((_, i) => median(runs.map((r) => r.firstMedal[i]))).join(', ')}  ` +
+        `${median(runs.map((r) => r.rehearsals))} rehearsals, ${Math.round(median(runs.map((r) => r.levelsFromNotes)))} levels`,
+    );
   }
 }
 
@@ -436,6 +508,11 @@ function steps() {
 
 /** The project has no Node types, and this is all it needs from them. */
 declare const process: { argv: string[] };
-const parts = { routines, game, stuck, steps, team: teamSizes, groups, studio, rehearsals };
+const parts = { routines, game, stuck, steps, team: teamSizes, groups, studio, rehearsals, notes };
+const tried = process.argv.find((a) => a.startsWith('targets='))?.slice(8).split(',').map(Number);
+tried?.forEach((bronze, i) => {
+  const { targets } = COMPETITIONS[i];
+  Object.assign(targets, { bronze, silver: targets.silver - targets.bronze + bronze, gold: targets.gold - targets.bronze + bronze });
+});
 const wanted = process.argv.slice(2).filter((a) => a in parts) as (keyof typeof parts)[];
 for (const part of wanted.length ? wanted : (Object.keys(parts) as (keyof typeof parts)[])) parts[part]();

@@ -54,11 +54,11 @@ The size is that of the group that performs, never of the whole studio.
 
 Above four, the bonus grows more slowly than the team, so a beginner pulls the score down until they are nearly as good as the rest. A team that has hardly trained and dances the easiest moves is the exception, because a beginner is nearly as good as they are. Below four the bonus falls quickly, so losing the weakest dancer costs points unless they have been left far behind. It stays high enough for one beginner to win the first medal, so nobody gets stuck.
 
-A hire costs £40 for each dancer already in the studio, so the fifth costs £160, the tenth £360 and the fifteenth £560. Going from four to ten costs £1,560 in all, and from ten to fifteen another £2,400, against about £16,000 in prizes on the way to winning the final. The price looks only at the size of the studio, so letting someone go and hiring again always loses money and skill.
+A hire costs £40 for each dancer already in the studio, so the fifth costs £160, the tenth £360 and the fifteenth £560. Going from four to ten costs £1,560 in all, and from ten to fifteen another £2,400, against about £17,000 in prizes on the way to winning the final. The price looks only at the size of the studio, so letting someone go and hiring again always loses money and skill.
 
-A player who trains wins the final after about 30 competitions with four dancers, and 30 to 34 if they grow to seven, ten or fifteen, depending on when they start hiring. Growing costs points in the middle of the game and gives a higher top score at the end. `npm run balance -- team` prints the figures.
+The figures from here to the end of the README are for a player who trains but writes no coaching notes, unless they say otherwise. They win the final after about 38 competitions with four dancers, and 36 to 41 if they grow to seven, ten or fifteen, depending on when they start hiring. Growing costs points in the middle of the game and gives a higher top score at the end. `npm run balance -- team` prints the figures.
 
-Fully trained, four dancers can expect about 1,870 points with their best routine, ten about 2,360 and fifteen about 2,640. Hiring from the eighth competition, it takes about 37 competitions to fill a studio of fifteen and 32 to win the final, so the last few dancers are for going on afterwards. `npm run balance -- studio` prints the figures.
+Fully trained, four dancers can expect about 1,870 points with their best routine, ten about 2,360 and fifteen about 2,640. Hiring from the eighth competition, it takes about 42 competitions to fill a studio of fifteen and 37 to win the final, so the last few dancers are for going on afterwards. `npm run balance -- studio` prints the figures.
 
 ## The team
 
@@ -97,7 +97,7 @@ The rules are in `src/core/groups.ts`. The main group's routine and line-up are 
 
 The list of dancers on the Studio screen and the one for choosing a group's members can show one group, or only those in no group, and sort by name or by any skill. By keyboard, Up, Down, Home and End move through either list. `src/ui/roster.ts` has the tools they share.
 
-A few strong dancers do not beat a full group. With four dancers trained evenly, no smaller group is ever likelier to score higher. In a team growing to seven or ten, leaving out the newest is better for a quarter to two fifths of the competitions, and the final still takes 30 to 32. Growing to fifteen that way, it is better for more than half of them, and the final takes about 36, because those left out learn nothing. Putting all the money into the strongest three takes about 43, and three leap specialists about 105, because judges want every kind of trick and weak skills always show. `npm run balance -- groups` prints the figures.
+A few strong dancers do not beat a full group. With four dancers trained evenly, no smaller group is ever likelier to score higher. In a team growing to seven or ten, leaving out the newest is better for a fifth to three fifths of the competitions, and the final still takes 37 or 38. Growing to fifteen that way, it is better for more than two thirds of them, and the final takes about 41, because those left out learn nothing. A group of three never wins the final, however well trained, because a fully trained one can expect only about 1,610 points. `npm run balance -- groups` prints the figures.
 
 ### The line-up
 
@@ -130,7 +130,7 @@ Who is away follows from the game's seed and the number of rehearsals finished, 
 
 A dancer who does not know a move stops, scratches their head and looks to the nearest person who does, then copies them late and by halves. Someone on their own looks about and at their feet. The list after a rehearsal marks those moves with a question mark. The movement is in `src/dance/confusion.ts` and goes on top of any move, so new moves need nothing extra. See it at `/gallery.html?move=pirouette&confused=1`, and add `&team=3` to see it beside two who know the move.
 
-One in four not knowing the dance costs about 14% of the score, and a whole group that does not know it loses more than half. A player who rehearses each new dance once wins the final after about 31 competitions, one who repeats it until everyone knows it after 30, and one who never rehearses does not win it within 150. `npm run balance -- rehearsals` prints the figures.
+One in four not knowing the dance costs about 14% of the score, and a whole group that does not know it loses more than half. A player who rehearses each new dance once wins the final after about 39 competitions, one who repeats it until everyone knows it after 38, and one who never rehearses does not win it within 150. `npm run balance -- rehearsals` prints the figures.
 
 ## Coaching notes
 
@@ -142,6 +142,19 @@ After a rehearsal the player presses a dancer, on stage or in the list, says whe
 - **One note each** until the dancer next competes. A note that asks for no improvement does not use it up.
 - **The text stays in the browser.** `src/core/readNote.ts` looks for skill words, move names and common misspellings, and leaves out praise. The player sees what it understood and can change it with one tap. Each dancer's last sixty notes are kept with the save.
 
+Competitions needed to win the final:
+
+| | 4 dancers | 10 | 15 |
+| --- | --- | --- | --- |
+| Trains, and spots every struggle | 23 | 25 | 25 |
+| Trains, and spots half of them | 28 | 29 | 29 |
+| Trains, and asks for three skills at random | 25 | 27 | 27 |
+| Trains, and never writes a note | 38 | 36 | 38 |
+| Spots every struggle, but never trains | 37 | 34 | 34 |
+| Neither | 82 | 61 | 61 |
+
+`npm run balance -- notes` prints the figures, and `npm run balance -- notes targets=350,700,1050,1350,1540` tries other bronze targets.
+
 The rules are in `src/core/notes.ts`. The save holds what went into the rehearsal, not what happened, so it plays out the same after a reload, and the dice for a note depend only on the rehearsal, the dancer and the skill.
 
 ## Tricks and steps
@@ -150,7 +163,7 @@ Turns, leaps and jumps are tricks. Each has its own skill, and judges want at le
 
 A routine has eight places for any move and two more that only steps can fill, so up to ten moves. The two are an allowance, not fixed positions: steps can go anywhere in the order, and they use their own places first. They are optional. Filling both adds about 24% to a new team's score and 12% to an expert team's. A third step takes a trick's place, which costs an expert team about 5%. `npm run balance -- steps` prints the figures. The limits are in `src/core/routine.ts`.
 
-The medal targets assume the step places are used. A studio that trains needs about 30 competitions to win the final, or about 44 if it never dances a step.
+The medal targets assume the step places are used. A studio that trains needs about 38 competitions to win the final, or about 49 if it dances only one step. Without any it does not win it within 150.
 
 ## Endings
 
