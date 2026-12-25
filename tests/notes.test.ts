@@ -4,7 +4,7 @@ import secondSave from './fixtures/save-v2.json?raw';
 import { fillRegister, finishRehearsal, openRegister, whoIsHere } from '../src/core/attendance';
 import { changeWork, createGroup, dancersIn } from '../src/core/groups';
 import { danceOf, knowledgeOf } from '../src/core/knowledge';
-import { canHaveNote, changeDraft, finishNotes, MAX_IMPROVEMENTS, oneLevelUp, openNotes, rehearsalResult, rehearsalSeed, slipped, struggles, understood } from '../src/core/notes';
+import { canHaveNote, changeDraft, finishNotes, MAX_IMPROVEMENTS, oneLevelUp, openNotes, rehearsalResult, rehearsalSeed, slipped, slippedIn, struggles, understood } from '../src/core/notes';
 import { MAX_LEVEL, MAX_XP, settleCompetition, skillLevel, xpForLevel, type GameState } from '../src/core/progression';
 import { newGame, parseSave, serialise } from '../src/core/save';
 import { judgePerformance } from '../src/core/scoring';
@@ -74,21 +74,22 @@ describe('what a note does', () => {
     expect(resultOf(load(serialise(state)))).toEqual(live);
   });
 
-  it('raises a skill they struggled with by one level, about four times in five, and leaves the rest alone', () => {
+  it('raises a skill they struggled with by one level, about four times in five, when all of the note is right', () => {
     let tried = 0;
     let gained = 0;
     for (let seed = 1; seed <= 400; seed++) {
       const state = rehearse(studio(seed));
       const result = resultOf(state);
       const { cast } = state.openNotes!;
-      const all = cast.reduce((s, { id }) => write(s, id, ['turn', 'leap', 'timing']), state);
+      const all = cast.reduce((s, { id }, i) => write(s, id, slippedIn(result, i).slice(0, MAX_IMPROVEMENTS)), state);
       const { state: after, given } = finish(all);
       cast.forEach(({ id, xp }, i) => {
         const now = after.students.find((s) => s.id === id)!.xp;
-        expect(now.jump).toBe(xp.jump);
-        for (const { skill, result: came } of given[id].improvements) {
+        for (const skill of SKILLS) if (!slippedIn(result, i).includes(skill)) expect(now[skill]).toBe(xp[skill]);
+        for (const { skill, result: came } of given[id]?.improvements ?? []) {
           const struggled = struggles(result, i).includes(skill);
-          expect(came === 'fine').toBe(!struggled);
+          expect(came === 'small').toBe(!struggled);
+          expect(['level', 'later', 'small']).toContain(came);
           expect(now[skill]).toBe(came === 'level' ? oneLevelUp(xp[skill]) : xp[skill]);
           if (struggled) tried++;
           if (came === 'level') gained++;
@@ -98,6 +99,46 @@ describe('what a note does', () => {
     expect(tried).toBeGreaterThan(500);
     expect(gained / tried).toBeGreaterThan(0.76);
     expect(gained / tried).toBeLessThan(0.84);
+  });
+
+  it('is spoiled by one wrong improvement, says which, and is not spoiled by a small slip', () => {
+    const seen = { wrong: 0, small: 0 };
+    for (let seed = 1; seed <= 200; seed++) {
+      // A dance they know, with one hard move: in a hard one, or while they are lost, they slip at nearly everything.
+      const gentle = { ...studio(seed), routine: ['soutenu', 'chasse', 'saute', 'pirouette', 'grapevine'] };
+      const state = rehearse({ ...rehearse(gentle), openNotes: null });
+      const result = resultOf(state);
+      state.openNotes!.cast.forEach(({ id, xp }, i) => {
+        const [slips, right] = [slippedIn(result, i), struggles(result, i)];
+        for (const skill of right) expect(slips).toContain(skill);
+        const never = SKILLS.find((s) => !slips.includes(s));
+        const small = slips.find((s) => !right.includes(s));
+        const now = (s: GameState) => s.students.find((x) => x.id === id)!.xp;
+        const cameOf = (skills: Skill[]) => {
+          const { state: after, given } = finish(write(state, id, skills));
+          return { xp: now(after), came: Object.fromEntries(given[id].improvements.map((x) => [x.skill, x.result])) };
+        };
+        if (!right.length) return;
+        const alone = cameOf([right[0]]);
+        if (never) {
+          seen.wrong++;
+          expect(cameOf([right[0], never])).toEqual({ xp, came: { [right[0]]: 'spoiled', [never]: 'wrong' } });
+        }
+        if (small) {
+          seen.small++;
+          expect(cameOf([small, right[0]])).toEqual({ xp: alone.xp, came: { [small]: 'small', [right[0]]: alone.came[right[0]] } });
+        }
+      });
+    }
+    expect(seen.wrong).toBeGreaterThan(100);
+    expect(seen.small).toBeGreaterThan(50);
+  });
+
+  it('keeps what came of notes from before one could be spoiled', () => {
+    const [id] = studio().students.map((s) => s.id);
+    const improvements = (['fine', 'wrong', 'spoiled', 'small'] as const).slice(0, 3).map((result, i) => ({ skill: SKILLS[i], result, level: 3 }));
+    const state = { ...studio(), pastNotes: { [id]: [{ rehearsal: 1, verdict: null, text: 'x', improvements }] } };
+    expect(load(serialise(state)).pastNotes).toEqual(state.pastNotes);
   });
 
   it('gains exactly one level, keeps progress, and stops at the top', () => {

@@ -2,7 +2,7 @@ import { findProfile, STUDENTS } from '../data/students';
 import { MAIN, MAIN_NAME, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, type Group } from './groups';
 import type { Attendance, Register } from './attendance';
 import { learn, type KnownDance, type Knowledge } from './knowledge';
-import { MAX_IMPROVEMENTS, MAX_NOTE, MAX_PAST_NOTES, type Draft, type Improvement, type OpenNotes, type PastNote, type Verdict } from './notes';
+import { IMPROVEMENT_RESULTS, MAX_IMPROVEMENTS, MAX_NOTE, MAX_PAST_NOTES, type Draft, type Improvement, type OpenNotes, type PastNote, type Verdict } from './notes';
 import { GOOD_FOR, type Missed } from './mischief';
 import { cleanName } from './names';
 import { MAX_LEVEL, MAX_XP, type GameState, type SavedRoutine } from './progression';
@@ -163,7 +163,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
       verdict: readVerdict(note.verdict),
       text: readText(note.text),
       improvements: (Array.isArray(note.improvements) ? note.improvements.filter(isObject) : [])
-        .filter((i) => SKILLS.includes(i.skill as Skill) && ['level', 'later', 'fine'].includes(i.result as string))
+        .filter((i) => SKILLS.includes(i.skill as Skill) && IMPROVEMENT_RESULTS.includes(i.result as Improvement['result']))
         .slice(0, MAX_IMPROVEMENTS)
         .map((i) => ({ skill: i.skill, result: i.result, level: count(i.level, 1, MAX_LEVEL) }) as Improvement),
     }));

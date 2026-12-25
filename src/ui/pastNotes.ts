@@ -1,4 +1,5 @@
 import type { Improvement, PastNote, Verdict } from '../core/notes';
+import { MAX_LEVEL } from '../core/progression';
 import { h } from './dom';
 import { SKILL_NAMES } from './labels';
 
@@ -6,8 +7,15 @@ export const VERDICT_NAMES: Record<Verdict, string> = { good: 'Doing well', work
 
 /** What came of one improvement, in a few words. */
 export function outcomeOf({ skill, result, level }: Improvement): string {
-  if (result === 'level') return `${SKILL_NAMES[skill]}: up to level ${level}`;
-  return `${SKILL_NAMES[skill]}: ${result === 'later' ? 'not this time' : 'was not a struggle'}`;
+  const came: Record<Improvement['result'], string> = {
+    level: `up to level ${level}`,
+    later: 'not this time',
+    small: 'only a small slip',
+    wrong: 'wrong, and spoiled the note',
+    spoiled: 'right, but the note was spoiled',
+    fine: level >= MAX_LEVEL ? 'already at the top' : 'was not a struggle',
+  };
+  return `${SKILL_NAMES[skill]}: ${came[result]}`;
 }
 
 export const outcomeTags = (note: PastNote): HTMLElement[] => note.improvements.map((i) => h('span', { class: `came-of ${i.result} ${i.skill}` }, outcomeOf(i)));

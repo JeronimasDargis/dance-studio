@@ -6,7 +6,7 @@
 import { finishRehearsal, fillRegister, openRegister, whoIsHere } from '../src/core/attendance';
 import { activeGroup, changeWork, createGroup, dancersIn, deleteGroup, MAIN, MAX_IN_GROUP, MAX_STUDIO } from '../src/core/groups';
 import { danceOf, groupKnowledge, knowledgeOf, knowsAll } from '../src/core/knowledge';
-import { canHaveNote, changeDraft, finishNotes, MAX_IMPROVEMENTS, openNotes, rehearsalResult, struggles } from '../src/core/notes';
+import { canHaveNote, changeDraft, finishNotes, MAX_IMPROVEMENTS, openNotes, rehearsalResult, slippedIn, struggles } from '../src/core/notes';
 import { entryProblem, isUnlocked, medalFor, settleCompetition, skillLevel, train, trainingCost, xpForLevel, type GameState } from '../src/core/progression';
 import { createRng, mixSeed } from '../src/core/rng';
 import { hasRoom, OPEN_PLACES } from '../src/core/routine';
@@ -92,10 +92,11 @@ interface Plan {
   rehearses?: 'never' | 'once' | 'until';
   /**
    * Writes everyone a note before each competition. `accurate` sees every struggle and writes about nothing else, and
-   * `half` spots each one half the time. `guess` asks for three skills at random without looking. `hopeless` rehearses the
+   * `half` spots each one half the time. `slips` writes about every slip, too small
+   * or not. `guess` asks for three skills at random without looking, and `guessOne` for one. `hopeless` rehearses the
    * hardest moves there are, so that everyone struggles, before the dance itself.
    */
-  notes?: 'accurate' | 'half' | 'guess' | 'hopeless';
+  notes?: 'accurate' | 'half' | 'slips' | 'guess' | 'guessOne' | 'hopeless';
   /** Stops at the final, as somebody without a plan does. */
   stops?: boolean;
   /** The classes worth paying for. Everything, if left out. */
@@ -113,7 +114,8 @@ function rehearse(state: GameState, notes: Plan['notes'], rng: () => number): Ga
   cast.forEach(({ id }, i) => {
     if (!canHaveNote(state, id)) return;
     const seen = struggles(result, i).filter(() => notes !== 'half' || rng() < 0.5);
-    const about = notes === 'guess' ? [...SKILLS].map((skill) => ({ skill, lot: rng() })).sort((a, b) => a.lot - b.lot).map((x) => x.skill) : seen;
+    const random = () => [...SKILLS].map((skill) => ({ skill, lot: rng() })).sort((a, b) => a.lot - b.lot).map((x) => x.skill);
+    const about = notes === 'guess' ? random() : notes === 'guessOne' ? random().slice(0, 1) : notes === 'slips' ? slippedIn(result, i) : seen;
     // Nothing to say yet, so their note is kept for the next rehearsal.
     if (about.length) state = changeDraft(state, id, { text: 'note', skills: about.slice(0, MAX_IMPROVEMENTS) });
   });
@@ -400,7 +402,7 @@ function notes() {
   console.log(`\nTargets for bronze, silver and gold: ${COMPETITIONS.map((c) => Object.values(c.targets).join('/')).join('  ')}`);
   console.log('Competitions to win the final, first medal at each competition, rehearsals and levels gained from notes on the way');
   const ways: [string, Plan['notes'], boolean][] = [
-    ['trains, accurate notes', 'accurate', true], ['trains, spots half of it', 'half', true], ['trains, guesses', 'guess', true], ['trains, never writes', undefined, true],
+    ['trains, accurate notes', 'accurate', true], ['trains, spots half of it', 'half', true], ['trains, writes every slip', 'slips', true], ['trains, guesses three', 'guess', true], ['trains, guesses one', 'guessOne', true], ['trains, never writes', undefined, true],
     ['accurate notes, never trains', 'accurate', false], ['neither', undefined, false], ['trains, hopeless rehearsals', 'hopeless', true],
   ];
   const all = [[4, 100], [10, 30], [15, 20]].flatMap(([size, count]) => ways.map(([label, notes, trains]) => ({ size, count, label, notes, trains })));

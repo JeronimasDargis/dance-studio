@@ -33,9 +33,10 @@ export function notesScreen(app: App, held?: string): Screen {
   const list = h('ul', { class: 'note-dancers', 'aria-label': 'Dancers', on: { keydown: keys } });
   const who = h('div', { class: 'note-who' });
   const verdicts = h('div', { class: 'verdicts', role: 'group', 'aria-label': 'How did they do?' });
-  const box = h('textarea', { id: 'note-text', rows: 2, maxlength: MAX_NOTE, placeholder: 'What should they improve?', on: { input: typed, keydown: (e) => void (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), next(true))) } });
+  const box = h('textarea', { id: 'note-text', 'aria-describedby': 'note-rule', rows: 2, maxlength: MAX_NOTE, placeholder: 'What should they improve?', on: { input: typed, keydown: (e) => void (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), next(true))) } });
   const about = h('div', { class: 'note-about' });
-  const writing = h('div', { class: 'writing' }, h('label', { for: 'note-text' }, 'Your note'), box, about);
+  const rule = h('p', { id: 'note-rule', class: 'note-rule' });
+  const writing = h('div', { class: 'writing' }, h('label', { for: 'note-text' }, 'Your note'), rule, box, about);
   const spent = h('p', { class: 'note-spent' });
   const past = h('div', {});
   const foot = h('div', { class: 'actions' });
@@ -135,7 +136,7 @@ export function notesScreen(app: App, held?: string): Screen {
     const { text, skills } = draftFor(app.state, chosen);
     const blank = !text.trim();
     refill(about, [
-      h('p', {}, blank ? `Up to ${MAX_IMPROVEMENTS} improvements: turns, leaps, jumps or timing. Steps are timing.` : skills.length ? 'I read this as being about these. Tap to change it.' : 'I cannot tell which skill you mean. Tap one or more.'),
+      h('p', {}, blank ? `Up to ${MAX_IMPROVEMENTS} improvements: turns, leaps, jumps or timing. Steps are timing.` : skills.length ? 'I read this as being about these. Tap to change any.' : 'I cannot tell which skill you mean. Tap one or more.'),
       h('div', { class: 'note-skills', role: 'group', 'aria-label': 'What the note is about' }, SKILLS.map((skill) => h('button', { class: `note-skill ${skill}`, 'data-key': `about-${skill}`, 'aria-pressed': String(skills.includes(skill)), 'aria-disabled': blank ? 'true' : undefined, on: { click: () => toggle(skill) } }, SKILL_NAMES[skill]))),
     ]);
   }
@@ -154,6 +155,9 @@ export function notesScreen(app: App, held?: string): Screen {
     drawVerdicts();
     box.value = draftFor(app.state, chosen).text;
     box.setAttribute('aria-label', `Your note to ${profile.name}`);
+    // Everyone who is lost is late, which looks like poor timing and is not.
+    const lost = notes.knowledge[notes.cast.findIndex((s) => s.id === chosen)]?.moves.includes(false);
+    refill(rule, [h('b', {}, 'Only write what you saw: one wrong improvement spoils the note.'), lost && ` Being late in a move ${profile.name} is still learning is not a timing problem.`]);
     writing.hidden = !can;
     spent.hidden = can;
     spent.textContent = `${profile.name} has already had a note. They can have another after their next competition.`;

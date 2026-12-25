@@ -94,6 +94,7 @@ function notesOutcome(given: Record<string, PastNote>, team: readonly StudentPro
   if (!told.length) return h('p', { class: 'xp-note' }, 'You wrote no notes this time. Everyone can still have one after another rehearsal.');
   const all = told.flatMap((s) => given[s.id].improvements);
   const raised = all.filter((i) => i.result === 'level').length;
+  const spoiled = told.filter((s) => given[s.id].improvements.some((i) => i.result === 'wrong')).length;
   return h(
     'div',
     {},
@@ -105,7 +106,7 @@ function notesOutcome(given: Record<string, PastNote>, team: readonly StudentPro
         return h('li', {}, portrait(s), h('div', {}, h('p', {}, h('b', {}, s.name), note.verdict && h('span', { class: `verdict ${note.verdict}` }, VERDICT_NAMES[note.verdict])), note.text && h('p', { class: 'note-text' }, note.text), note.improvements.length > 0 && h('p', { class: 'came-of-list' }, outcomeTags(note))));
       }),
     ),
-    all.length > 0 && h('p', { class: 'xp-note' }, `${raised ? `${plural(raised, 'level')} gained. ` : 'No levels gained this time. '}A note works about four times in five, when the dancer really struggled with that skill: a stumble, a fall, or two smaller slips. Their next note can come after their next competition.`),
+    all.length > 0 && h('p', { class: 'xp-note' }, `${raised ? `${plural(raised, 'level')} gained. ` : 'No levels gained this time. '}${spoiled ? `${plural(spoiled, 'note')} spoiled by asking for something the dancer did not get wrong. ` : ''}When everything in a note is right, each improvement works about four times in five. It has to be a real struggle: a stumble, a fall, or two smaller slips. One small slip does no harm, but changes nothing. Their next note can come after their next competition.`),
   );
 }
 

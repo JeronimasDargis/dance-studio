@@ -47,10 +47,19 @@ export interface OpenNotes {
   drafts: Record<string, Draft>;
 }
 
-/** `level` is what they reached. `later` is that it did not come this time, and `fine` that there was nothing to put right. */
+/**
+ * What came of an improvement:
+ * - `level`: they went up one, to `level`
+ * - `later`: it was right, but did not come this time
+ * - `small`: they slipped, but too little to count as struggling, so it changed nothing
+ * - `wrong`: they never slipped in it, which spoils the whole note
+ * - `spoiled`: it was right, but something else in the note was wrong
+ * - `fine`: there was nothing to put right. New notes only say it of a skill that is already at the top; older ones said it of anything they had not struggled with
+ */
+export const IMPROVEMENT_RESULTS = ['level', 'later', 'small', 'wrong', 'spoiled', 'fine'] as const;
 export interface Improvement {
   skill: Skill;
-  result: 'level' | 'later' | 'fine';
+  result: (typeof IMPROVEMENT_RESULTS)[number];
   level: number;
 }
 
@@ -87,6 +96,14 @@ export function struggles(result: PerformanceResult, dancer: number): Skill[] {
     if (clearlyOff(result, at, dancer)) slips.timing += 1;
   });
   return SKILLS.filter((skill) => slips[skill] >= 2);
+}
+
+/**
+ * The skills a dancer was seen to slip in at all, however little. Asking for one of these is never held against the
+ * player. It takes in mistakes that only came from being lost, because those can be seen on stage too.
+ */
+export function slippedIn(result: PerformanceResult, dancer: number): Skill[] {
+  return SKILLS.filter((skill) => result.moves.some((move, at) => (skillFor(move.type) === skill && move.outcomes[dancer] !== 'clean') || (skill === 'timing' && clearlyOff(result, at, dancer))));
 }
 
 /** Opens the notes for a rehearsal that has just been danced to the end. Do this before the dancers learn the dance from it. */
@@ -128,7 +145,8 @@ export function oneLevelUp(xp: number): number {
 }
 
 /**
- * Closes the notes for the rehearsal, and the dancers go and work on them. The dice depend only on the rehearsal, the
+ * Closes the notes for the rehearsal, and the dancers go and work on them. One improvement in a skill the dancer never
+ * slipped in spoils the whole note, so it pays to write only what was seen. The dice depend only on the rehearsal, the
  * dancer and the skill, so nothing the player does beforehand can change how they fall.
  */
 export function finishNotes(state: GameState, result: PerformanceResult): { state: GameState; given: Record<string, PastNote> } {
@@ -140,11 +158,16 @@ export function finishNotes(state: GameState, result: PerformanceResult): { stat
     const draft = notes.drafts[student.id];
     if (at < 0 || !draft || (!draft.verdict && !draft.text.trim())) return student;
     const struggled = struggles(result, at);
+    const slipped = slippedIn(result, at);
+    const spoiled = draft.skills.some((skill) => !slipped.includes(skill));
     const xp = { ...student.xp };
     const improvements = draft.skills.map((skill): Improvement => {
       const works = createRng(mixSeed(state.seed, 5, notes.rehearsal, numberOf(student.id), SKILLS.indexOf(skill)))() < NOTE_WORKS;
       const before = Math.floor(skillLevel(xp[skill]));
-      if (!struggled.includes(skill) || before >= MAX_LEVEL) return { skill, result: 'fine', level: before };
+      if (!slipped.includes(skill)) return { skill, result: 'wrong', level: before };
+      if (!struggled.includes(skill)) return { skill, result: 'small', level: before };
+      if (before >= MAX_LEVEL) return { skill, result: 'fine', level: before };
+      if (spoiled) return { skill, result: 'spoiled', level: before };
       if (!works) return { skill, result: 'later', level: before };
       xp[skill] = oneLevelUp(xp[skill]);
       return { skill, result: 'level', level: before + 1 };

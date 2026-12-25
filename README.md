@@ -138,7 +138,8 @@ After a rehearsal the player presses a dancer, on stage or in the list, says whe
 
 - **Spotting mistakes is up to the player.** Nothing on stage says what went wrong. A ring lights on the floor under anyone who slips, the same for a wobble, a stumble, a fall or being a quarter of a beat out. A rehearsal's score waits until the notes are finished, and competition results never say who slipped. Screen readers hear each move described as it happens.
 - **Being lost is not a lack of skill.** The dice say what a confused dancer would have done had they known the move. If only being lost caused the mistake, the ring stays off and it does not count. Nobody can be judged on their timing in a move they do not know.
-- **An improvement works** four times in five if the dancer really struggled with that skill in that rehearsal: a stumble, a fall, or two smaller slips. They go up exactly one level. Otherwise nothing changes. Good or needs work is only feedback.
+- **An improvement works** four times in five if the dancer really struggled with that skill in that rehearsal: a stumble, a fall, or two smaller slips. They go up exactly one level. Good or needs work is only feedback.
+- **One wrong improvement spoils the note**, and nobody gains a level from it. Wrong means a skill the dancer never slipped in. If they slipped a little, too little to count as a struggle, that improvement does nothing and does no harm. Nor does a mistake that only came from being lost, because it can be seen on stage. Being late from being lost does not count as a slip in timing, and the player is told so before writing. The outcome says which improvement spoiled the note.
 - **One note each** until the dancer next competes. A note that asks for no improvement does not use it up.
 - **The text stays in the browser.** `src/core/readNote.ts` looks for skill words, move names and common misspellings, and leaves out praise. The player sees what it understood and can change it with one tap. Each dancer's last sixty notes are kept with the save.
 
@@ -148,7 +149,9 @@ Competitions needed to win the final:
 | --- | --- | --- | --- |
 | Trains, and spots every struggle | 23 | 25 | 25 |
 | Trains, and spots half of them | 28 | 29 | 29 |
-| Trains, and asks for three skills at random | 25 | 27 | 27 |
+| Trains, and writes about every slip, however small | 23 | 24 | 24 |
+| Trains, and asks for three skills at random | 31 | 31 | 33 |
+| Trains, and asks for one skill at random | 32 | 31 | 32 |
 | Trains, and never writes a note | 38 | 36 | 38 |
 | Spots every struggle, but never trains | 37 | 34 | 34 |
 | Neither | 82 | 61 | 61 |
