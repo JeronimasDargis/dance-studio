@@ -16,6 +16,10 @@ export interface App {
   rehearse(): void;
   /** Starts the rehearsal, once the register is right. */
   startRehearsal(): void;
+  /** Opens the notes that have not been finished. `held` says why the player was brought back to them. */
+  notes(held?: string): void;
+  /** Closes them, and shows what came of them and who did what. */
+  finishNotes(): void;
   compete(competitionIndex: number): void;
 }
 

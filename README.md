@@ -40,7 +40,7 @@ Only medals pay. Without one a team earns no money, but everyone still gains exp
 
 After a competition every dancer who performed earns `(2 + difficulty) × competition factor` experience for each move, in that move's skill, and a third of the total in timing. Steps put all of theirs into timing. A fall earns half. Prize money buys training classes, each worth 60 experience in one skill for one student. Skills go from level 1 to 20.
 
-Rehearsals are free and earn no money or experience. They teach the dance. They use different dice from competitions, so a good rehearsal is not a promise.
+Rehearsals are free and earn no money or experience. They teach the dance, and the player can write [coaching notes](#coaching-notes) after each one. They use different dice from competitions, so a good rehearsal is not a promise.
 
 To change the balance, edit `src/core/scoring.ts`, `src/core/timing.ts`, `src/core/progression.ts` and `src/data/competitions.ts`, then run `npm run balance`.
 
@@ -128,9 +128,21 @@ Who is away follows from the game's seed and the number of rehearsals finished, 
 
 ### Confused on stage
 
-A dancer who does not know a move stops, scratches their head and looks to the nearest person who does, then copies them late and by halves. Someone on their own looks about and at their feet. The label is blue and says "confused", and the results mark those moves with a question mark. The movement is in `src/dance/confusion.ts` and goes on top of any move, so new moves need nothing extra. See it at `/gallery.html?move=pirouette&confused=1`, and add `&team=3` to see it beside two who know the move.
+A dancer who does not know a move stops, scratches their head and looks to the nearest person who does, then copies them late and by halves. Someone on their own looks about and at their feet. The list after a rehearsal marks those moves with a question mark. The movement is in `src/dance/confusion.ts` and goes on top of any move, so new moves need nothing extra. See it at `/gallery.html?move=pirouette&confused=1`, and add `&team=3` to see it beside two who know the move.
 
 One in four not knowing the dance costs about 14% of the score, and a whole group that does not know it loses more than half. A player who rehearses each new dance once wins the final after about 31 competitions, one who repeats it until everyone knows it after 30, and one who never rehearses does not win it within 150. `npm run balance -- rehearsals` prints the figures.
+
+## Coaching notes
+
+After a rehearsal the player presses a dancer, on stage or in the list, says whether they are doing well or need work, and types them a note with up to three improvements. Finishing shows what came of each note and, only then, who did what. Notes are optional. They stay open, through a reload too, until the player finishes them, which they must do before rehearsing or competing again.
+
+- **Spotting mistakes is up to the player.** Nothing on stage says what went wrong. A ring lights on the floor under anyone who slips, the same for a wobble, a stumble, a fall or being a quarter of a beat out. A rehearsal's score waits until the notes are finished, and competition results never say who slipped. Screen readers hear each move described as it happens.
+- **Being lost is not a lack of skill.** The dice say what a confused dancer would have done had they known the move. If only being lost caused the mistake, the ring stays off and it does not count. Nobody can be judged on their timing in a move they do not know.
+- **An improvement works** four times in five if the dancer really struggled with that skill in that rehearsal: a stumble, a fall, or two smaller slips. They go up exactly one level. Otherwise nothing changes. Good or needs work is only feedback.
+- **One note each** until the dancer next competes. A note that asks for no improvement does not use it up.
+- **The text stays in the browser.** `src/core/readNote.ts` looks for skill words, move names and common misspellings, and leaves out praise. The player sees what it understood and can change it with one tap. Each dancer's last sixty notes are kept with the save.
+
+The rules are in `src/core/notes.ts`. The save holds what went into the rehearsal, not what happened, so it plays out the same after a reload, and the dice for a note depend only on the rehearsal, the dancer and the skill.
 
 ## Tricks and steps
 
@@ -198,7 +210,7 @@ Moves are data. Add an entry to `turns.ts`, `leaps.ts`, `jumps.ts` or `steps.ts`
 - **`turn`** is the rotation so far (it must finish on a multiple of 360) and **`go`** is the distance travelled so far.
 - **`over`** says which foot the dancer balances on, or `IN_AIR`.
 - **`hops`** lift the body off the floor. Outside a hop, the dancer is always placed so the lowest foot touches the floor.
-- **`crux`** is the beat when a wobble, stumble or fall is scored and labelled. It defaults to the last landing.
+- **`crux`** is the beat when a wobble, stumble or fall is scored, and when the floor lights up. It defaults to the last landing.
 - **`flaw`** adjusts how the move goes wrong. Most moves need none (see below).
 - **Land on the beat.** The last landing, or the end of the last turn, must fall on a whole beat so it meets the music. A test checks this.
 
@@ -225,7 +237,7 @@ To add an ending, add an entry to `src/data/endings.ts`. It must arrive on `ENDI
 
 | Folder | Contents |
 | --- | --- |
-| `src/core` | Rules: scoring, mistakes, timing, progression, the team and its groups, who knows which dance, attendance, routine editing, saving |
+| `src/core` | Rules: scoring, mistakes, timing, progression, the team and its groups, who knows which dance, attendance, coaching notes, routine editing, saving |
 | `src/data` | Moves, endings, students, competitions |
 | `src/dance` | Poses, skeleton, keyframe playback, mistakes, confusion, and who is where on each beat |
 | `src/music` | The tracks, the instruments, playback and the shared clock |

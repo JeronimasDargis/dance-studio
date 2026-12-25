@@ -2,6 +2,7 @@ import { Color, NeutralToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRend
 import type { Placement } from '../dance/director';
 import type { StudentProfile } from '../data/students';
 import { Figure } from './figure';
+import { makeRing } from './ring';
 import { buildStudio, buildTheatre, type Backdrop } from './scenery';
 
 export interface Shot {
@@ -27,6 +28,7 @@ export class Stage {
   private readonly theatre = buildTheatre();
   private readonly resize = new ResizeObserver(() => this.fit());
   private figures: Figure[] = [];
+  private rings: ReturnType<typeof makeRing>[] = [];
   private cast: readonly StudentProfile[] = [];
   private readonly point = new Vector3();
 
@@ -71,6 +73,13 @@ export class Stage {
       this.scene.remove(f.group);
       f.dispose();
     }
+    for (const ring of this.rings) {
+      this.scene.remove(ring);
+      ring.geometry.dispose();
+      ring.material.dispose();
+    }
+    this.rings = cast.map(makeRing);
+    for (const ring of this.rings) this.scene.add(ring);
     this.cast = cast;
     this.figures = cast.map((c) => new Figure(c));
     for (const f of this.figures) this.scene.add(f.group);
@@ -78,6 +87,18 @@ export class Stage {
 
   place(index: number, placement: Placement): void {
     this.figures[index]?.apply(placement);
+    const ring = this.rings[index];
+    if (!ring) return;
+    ring.position.x = placement.x;
+    ring.position.z = placement.z;
+  }
+
+  /** Lights the floor under a dancer: 0 is off, 1 is full. */
+  light(index: number, strength: number): void {
+    const ring = this.rings[index];
+    ring.visible = strength > 0.01;
+    ring.material.opacity = strength;
+    ring.scale.setScalar(0.8 + 0.2 * strength);
   }
 
   render(shot: Shot): void {
@@ -94,6 +115,27 @@ export class Stage {
     p.y += 0.36;
     p.project(this.camera);
     return { x: ((p.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - p.y) / 2) * this.canvas.clientHeight };
+  }
+
+  /** The floor under a dancer, on the canvas, in CSS pixels. */
+  feetOnScreen(index: number): { x: number; y: number } {
+    const { x, z } = this.figures[index].group.position;
+    this.point.set(x, 0, z).project(this.camera);
+    return { x: ((this.point.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - this.point.y) / 2) * this.canvas.clientHeight };
+  }
+
+  /** Whoever is at a point on the canvas, or nobody if it is not on or near anyone. */
+  dancerAt(x: number, y: number): number | null {
+    let best: { index: number; far: number } | null = null;
+    this.figures.forEach((_, index) => {
+      const head = this.headOnScreen(index);
+      const feet = this.feetOnScreen(index);
+      const tall = feet.y - head.y;
+      const past = Math.max(0, head.y - 22 - y, y - feet.y - 10);
+      const far = Math.hypot(x - (head.x + feet.x) / 2, past);
+      if (far < Math.max(24, tall * 0.28) && (!best || far < best.far)) best = { index, far };
+    });
+    return (best as { index: number } | null)?.index ?? null;
   }
 
   private fit(): void {

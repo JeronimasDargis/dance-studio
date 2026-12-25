@@ -1,5 +1,5 @@
+import { slipped } from '../core/notes';
 import type { PerformanceResult } from '../core/scoring';
-import { timingGrade } from '../core/timing';
 import { activeGroup } from '../core/groups';
 import type { Student } from '../core/types';
 import { getProfile } from '../data/students';
@@ -7,6 +7,7 @@ import { getEnding, getEndingClip } from '../data/endings';
 import { getClip, getMove } from '../data/moves';
 import { COUNT_IN, Director, newPlacement } from '../dance/director';
 import { formation, reach } from '../dance/formation';
+import { smooth } from '../dance/pose';
 import { player, type Tune } from '../music/player';
 import { arrange } from '../music/score';
 import { getTrack } from '../music/tracks';
@@ -14,10 +15,9 @@ import type { Backdrop } from '../stage/scenery';
 import type { App, Screen } from './app';
 import { announce, h, points } from './dom';
 import { listNames } from './knowing';
-import { CONFUSED_MARK, CONFUSED_NAME, OUTCOME_MARKS, OUTCOME_NAMES } from './labels';
+import { narrate } from './narrate';
 import { PACKED, roomDepth } from './room';
 import { muteButton, volumeSlider } from './sound';
-import { stackLabels } from './stacking';
 
 export interface Show {
   title: string;
@@ -34,8 +34,8 @@ export interface Show {
   onEnd(finished: boolean): void;
 }
 
-/** How long a mistake's label stays above a dancer's head. */
-const TAG_BEATS = 1.9;
+/** How long the floor stays lit under someone who slips. */
+const RING_BEATS = 1.9;
 
 export function performanceScreen(app: App, show: Show): Screen {
   const { result } = show;
@@ -46,7 +46,7 @@ export function performanceScreen(app: App, show: Show): Screen {
   const order = places.map((place) => show.cast.findIndex((s) => s.id === lineUp[place]));
   const placed = <T>(list: readonly T[]) => order.map((i) => list[i]);
   const team = placed(show.cast.map((s) => getProfile(s.id)));
-  const moves = result.moves.map((m) => ({ ...m, outcomes: placed(m.outcomes), timing: placed(m.timing), confused: placed(m.confused) }));
+  const moves = result.moves.map((m, at) => ({ ...m, outcomes: placed(m.outcomes), timing: placed(m.timing), confused: placed(m.confused), slipped: placed(show.cast.map((_, i) => slipped(result, at, i))) }));
   const endingTiming = placed(result.endingTiming);
   const endingConfused = placed(result.endingConfused);
   const everySpot = formation(lineUp.length);
@@ -68,18 +68,15 @@ export function performanceScreen(app: App, show: Show): Screen {
   );
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const tags = team.map(() => h('span', { class: 'mistake-tag', hidden: true }));
-  /** The front of the stage first. */
-  const frontFirst = team.map((_, i) => i).sort((a, b) => spots[b].z - spots[a].z);
-  /** How far each label is raised to clear the others, or null while it is hidden. */
-  const raised: (number | null)[] = team.map(() => null);
+  // Names lie on the floor at each dancer's feet, clear of the dancing. Nothing written says how anyone is doing.
+  const tags = team.map((s) => h('span', { class: 'floor-name' }, s.name));
+  // In a rehearsal the score waits until the notes are finished, because a dip in it would give a mistake away.
+  const scoring = show.backdrop !== null;
   const score = h('output', { class: 'score-number' }, '0');
   const gain = h('span', { class: 'score-gain', 'aria-hidden': 'true' });
-  // One dot per dancer in the colours of their hair and face, left of the line when early and right of it when late.
-  const dots = team.map((s, i) => h('i', { hidden: true, style: `background:linear-gradient(${s.look.hair} 42%,${s.look.skin} 42%);top:${(-0.1 + (0.98 * i) / Math.max(1, team.length - 1)).toFixed(2)}rem` }));
-  const inTime = h('span', { class: 'meter-note' }, ' ');
-  const meter = h('div', { class: 'meter', 'aria-hidden': 'true' }, h('span', { class: 'meter-ends' }, h('span', {}, 'Early'), h('span', {}, 'Late')), h('div', { class: 'meter-line' }, dots), inTime);
-  const current = h('p', { class: 'now-move', 'aria-live': 'polite' }, 'Get ready');
+  /** Says what can be seen, as it happens, to anyone who cannot see it. It is not kept. */
+  const spoken = h('p', { class: 'sr-only', 'aria-live': 'polite' });
+  const current = h('p', { class: 'now-move' }, 'Get ready');
   const count = h('div', { class: 'count', 'aria-hidden': 'true' }, [1, 2, 3, 4].map((n) => h('i', {}, n)));
   const steps = h('ol', { class: 'set-list', 'aria-label': 'Routine' }, [...result.moves.map((m) => h('li', { class: m.type }, getMove(m.moveId).name)), h('li', { class: 'ending' }, ending.name)]);
 
@@ -107,8 +104,9 @@ export function performanceScreen(app: App, show: Show): Screen {
     'main',
     { class: `show ${show.backdrop ? 'theatre' : 'rehearsal'}` },
     view,
-    h('div', { class: 'show-title' }, h('h1', {}, show.title), h('p', {}, h('b', {}, activeGroup(app.state).name), !show.backdrop && ['. ', h('span', { class: 'hint' }, 'Dance it to the end and everyone here will know it. '), absent.length > 0 && `${listNames(absent)} ${absent.length === 1 ? 'is' : 'are'} away.`])),
-    h('div', { class: 'score' }, h('span', { class: 'score-label' }, 'Score'), score, gain, meter),
+    h('div', { class: 'show-title' }, h('h1', {}, show.title), h('p', {}, h('b', {}, activeGroup(app.state).name), !show.backdrop && ['. ', h('span', { class: 'hint' }, 'Watch closely: you can write to each dancer afterwards. '), 'A ring on the floor means they slipped. ', absent.length > 0 && `${listNames(absent)} ${absent.length === 1 ? 'is' : 'are'} away.`])),
+    spoken,
+    scoring && h('div', { class: 'score' }, h('span', { class: 'score-label' }, 'Score'), score, gain),
     h(
       'div',
       { class: 'show-foot' },
@@ -149,16 +147,6 @@ export function performanceScreen(app: App, show: Show): Screen {
       let lastBeat = -1;
       let lastMove = -2;
       let scored = 0;
-      let endingShown = false;
-      const showTiming = (timing: readonly number[], confused: readonly boolean[]) => {
-        dots.forEach((dot, i) => {
-          dot.hidden = false;
-          dot.style.left = `${Math.min(100, 50 + timing[i] * 100)}%`;
-        });
-        const on = timing.filter((t) => timingGrade(t) === 'on').length;
-        const lost = confused.filter(Boolean).length;
-        inTime.textContent = lost === timing.length ? `${lost} of ${lost} confused` : lost ? `${on} on the beat, ${lost} confused` : `${on} of ${timing.length} on the beat`;
-      };
       let total = 0;
       let camera = 0;
 
@@ -185,19 +173,14 @@ export function performanceScreen(app: App, show: Show): Screen {
         }
 
         while (scored < result.moves.length && now >= director.judgedBeat(scored)) {
-          const { total: points, timing, confused } = moves[scored];
-          showTiming(timing, confused);
+          const { total: points } = moves[scored];
+          spoken.textContent = narrate(result, scored, show.cast.map((s) => getProfile(s.id).name));
           total += points;
           score.textContent = total.toLocaleString('en-GB');
           gain.textContent = `+${points}`;
           if (!calm) gain.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none', offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1300, fill: 'forwards' });
           scored++;
         }
-        if (!endingShown && now >= director.endingJudged) {
-          endingShown = true;
-          showTiming(endingTiming, endingConfused);
-        }
-
         spots.forEach((_, i) => app.stage.place(i, director.place(i, Math.max(0, now), placement)));
         const centre = director.centreAt(now) * 0.9;
         // Reduced motion: hold the camera still and stand further back instead.
@@ -207,35 +190,20 @@ export function performanceScreen(app: App, show: Show): Screen {
         const across = upright ? 2 * reach(everySpot) + 3 : width;
         app.stage.render({ x: camera, y: 1.22, width: calm ? across + 1.4 : across, height: packed ? 5.4 : 4.4, from: packed ? 5 : crowded ? 3.3 : 1.75, tilt: upright ? 0.42 : packed ? 0.3 : 0 });
 
-        // A whole group can be confused at once, which is too many long labels for a phone.
-        const short = crowded || (team.length > 1 && innerWidth < 640);
         const latest = director.segments.findLastIndex((_, i) => now >= director.cruxBeat(i) - 0.5);
         tags.forEach((tag, i) => {
-          // Each label appears when that dancer's own mistake happens, early or late.
+          // It lights when that dancer's own mistake happens, early or late.
           const since = latest < 0 ? -1 : director.ownBeat(i, now) - director.cruxBeat(latest);
-          const outcome = since >= 0 && since < TAG_BEATS ? moves[latest].outcomes[i] : 'clean';
-          // Until a mistake shows, say when someone is lost, from the moment they stop to look round.
-          const lost = outcome === 'clean' && director.isConfused(i, now);
-          tag.hidden = outcome === 'clean' && !lost;
-          if (tag.hidden) return;
-          tag.className = `mistake-tag ${lost ? 'confused' : outcome}`;
-          tag.textContent = (lost ? short : crowded) ? `${team[i].name} ${lost ? CONFUSED_MARK : OUTCOME_MARKS[outcome]}` : `${team[i].name}: ${(lost ? CONFUSED_NAME : OUTCOME_NAMES[outcome]).toLowerCase()}`;
-        });
-        const showing = frontFirst.filter((i) => !tags[i].hidden);
-        const boxes = showing.map((i) => ({ ...app.stage.headOnScreen(i), width: tags[i].offsetWidth, height: tags[i].offsetHeight }));
-        const lifts = stackLabels(boxes);
-        raised.forEach((_, i) => tags[i].hidden && (raised[i] = null));
-        showing.forEach((i, k) => {
-          // Glide to a new height rather than jump, except when the label has only just appeared.
-          const from = raised[i] ?? lifts[k];
-          const lift = (raised[i] = from + (lifts[k] - from) * Math.min(1, seconds * 14));
-          tags[i].style.transform = `translate(${boxes[k].x.toFixed(1)}px, ${(boxes[k].y - lift).toFixed(1)}px) translate(-50%, -100%)`;
+          const lit = latest >= 0 && moves[latest].slipped[i] ? smooth(since / 0.2) * (1 - smooth((since - RING_BEATS + 0.6) / 0.6)) : 0;
+          app.stage.light(i, lit);
+          const { x, y } = app.stage.feetOnScreen(i);
+          tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 7px)`;
         });
 
         if (now >= director.totalBeats - 0.4) {
           // Let the last chord ring on over the results.
           fade = 1.8;
-          announce(`Finished with ${points(result.score)} points.`);
+          announce(scoring ? `Finished with ${points(result.score)} points.` : 'The rehearsal is over.');
           finish(true);
         }
       });
@@ -243,6 +211,7 @@ export function performanceScreen(app: App, show: Show): Screen {
     stop() {
       document.removeEventListener('visibilitychange', onVisibility);
       tune?.stop(fade);
+      team.forEach((_, i) => app.stage.light(i, 0));
     },
   };
 }

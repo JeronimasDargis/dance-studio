@@ -1,6 +1,7 @@
 import type { Attendance, Register } from './attendance';
 import { dancersIn, type Group, type GroupWork } from './groups';
 import type { KnownDance } from './knowledge';
+import { refillNotes, type OpenNotes, type PastNote } from './notes';
 import type { PerformanceResult } from './scoring';
 import { SKILLS, TRICK_TYPES, type Competition, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
@@ -108,6 +109,12 @@ export interface GameState extends GroupWork {
   attendance: Record<string, Attendance>;
   /** The register for a rehearsal that has not been danced to the end yet. */
   register: Register | null;
+  /** Notes being written about the last rehearsal, until the player finishes them. */
+  openNotes: OpenNotes | null;
+  /** Ids of those who have had their note, and cannot have another until they next compete. */
+  noted: string[];
+  /** By dancer, oldest first. */
+  pastNotes: Record<string, PastNote[]>;
 }
 
 /** Buys one class. Returns the same state if it cannot be bought. */
@@ -171,6 +178,7 @@ export function settleCompetition(
       ...state,
       money: state.money - competition.entryFee + prize,
       competitionsDanced: state.competitionsDanced + 1,
+      noted: refillNotes(state),
       medals: better ? { ...state.medals, [competition.id]: medal } : state.medals,
       students: state.students.map((s) => {
         const earned = xp[danced.indexOf(s)];

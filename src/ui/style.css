@@ -346,6 +346,59 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 .register-status { font-weight: 600; }
 .register-status:not(:empty) { margin-bottom: 0.6rem; padding: 0.5rem 0.75rem; border-radius: 8px; background: #fff0d6; }
 
+/* Notes after a rehearsal */
+.notes-waiting { padding: 0.5rem 1.5rem; background: #fff0d6; font-weight: 500; }
+.notes-view { cursor: pointer; }
+.note-dancers { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.1rem, 1fr)); gap: 0.25rem; padding-block: 0.4rem; border-block: 1px solid var(--line); }
+.note-dancer { position: relative; display: grid; justify-items: center; align-content: center; width: 100%; min-height: 3.9rem; padding: 0.2rem 0; border-radius: 10px; }
+.note-dancer .portrait { width: 2.4rem; height: 2.5rem; }
+.note-dancer:hover { background: var(--wall); }
+.note-dancer[aria-pressed='true'] { background: #fff; box-shadow: inset 0 0 0 2.5px var(--velvet); }
+.note-dancer[aria-pressed='true'] .place-name { background: var(--velvet); }
+.note-dancer.had .portrait { opacity: 0.55; }
+.note-mark { position: absolute; right: 0.3rem; top: 0.2rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--jump); color: #fff; font-style: normal; font-weight: 700; font-size: 0.8rem; }
+.note-mark.unclear { background: #ffc24d; color: var(--ink); }
+.note-editor { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0.7rem 0.25rem; }
+.note-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.note-who { display: flex; align-items: center; gap: 0.5rem; }
+.note-who .portrait { width: 2.4rem; height: 2.5rem; }
+.note-who h2 { font-size: 1.3rem; }
+.verdicts { display: flex; gap: 0.4rem; }
+.tell { display: flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0.4rem 0.9rem; border-radius: 8px; font-weight: 600; box-shadow: inset 0 0 0 1.5px #8490a8; }
+.tell:hover { background: var(--wall); }
+.tell.good[aria-pressed='true'] { background: var(--jump); color: #fff; box-shadow: none; }
+.tell.work[aria-pressed='true'] { background: #8a4b00; color: #fff; box-shadow: none; }
+.writing { margin-top: 0.7rem; }
+.writing label { font-weight: 600; }
+.writing textarea { display: block; width: 100%; margin-top: 0.25rem; padding: 0.55rem 0.7rem; border: 1.5px solid #8490a8; border-radius: 8px; font: inherit; color: inherit; background: #fff; resize: vertical; }
+.note-about p { margin: 0.45rem 0 0.35rem; color: var(--soft); font-size: 0.9rem; }
+.note-skills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+.note-skill { min-height: 2.75rem; border-radius: 8px; color: var(--tone); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--tone); }
+.note-skill[aria-pressed='true'] { background: var(--tone); color: #fff; }
+.note-skill[aria-pressed='true']::before { content: '✓ '; }
+.note-skill[aria-disabled] { color: #667085; box-shadow: inset 0 0 0 1.5px var(--line); }
+.note-spent { margin-top: 0.7rem; padding: 0.55rem 0.8rem; border-radius: 8px; background: var(--wall); }
+.past-notes { margin-top: 0.7rem; font-size: 0.92rem; }
+.past-notes summary { min-height: 1.8rem; color: var(--soft); font-weight: 600; cursor: pointer; }
+.past-notes li { padding: 0.45rem 0; border-top: 1px solid var(--line); }
+.past-when { display: flex; justify-content: space-between; gap: 0.6rem; color: var(--soft); }
+.note-text { overflow-wrap: anywhere; white-space: pre-line; }
+.verdict { font-weight: 600; font-size: 0.9rem; }
+.verdict.good { color: var(--jump); }
+.verdict.work { color: #8a4b00; }
+.came-of-list { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.25rem; }
+.came-of { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 6px; background: var(--wash); color: var(--tone); font-weight: 600; font-size: 0.86rem; }
+.came-of.level { background: var(--tone); color: #fff; }
+.came-of.level::before { content: '↑ '; }
+.came-of.later, .came-of.fine { background: #e9edf3; color: #4c566c; }
+.struggled .came-of + .came-of { margin-left: 0.25rem; }
+.came-of-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.4rem 1.5rem; margin-top: 0.5rem; }
+.came-of-notes li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 0.6rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
+.came-of-notes .portrait { width: 2.4rem; height: 2.5rem; }
+.came-of-notes .verdict { margin-left: 0.5rem; }
+.mark.only-lost { background: none; color: var(--ink); outline: 2px dotted #12306b; outline-offset: -2px; }
+.earned { display: block; color: var(--soft); font-weight: 500; font-size: 0.85rem; }
+
 /* Competitions */
 .saved.warning { width: min(33rem, calc(100vw - 1.5rem)); }
 .warning h2 { margin-bottom: 0.4rem; }
@@ -387,11 +440,9 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 .score-gain { grid-column: 1; grid-row: 2; font-weight: 700; font-size: 1.4rem; opacity: 0; }
 .score-number { grid-column: 2; grid-row: 2; font-size: 3.2rem; line-height: 1; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; min-width: 2ch; }
 .show.theatre .show-title, .show.theatre .score { text-shadow: 0 1px 10px rgb(0 0 0 / 0.55); }
-.mistake-tag { position: absolute; left: 0; top: 0; padding: 0.15rem 0.6rem; border-radius: 6px; font-weight: 700; white-space: nowrap; color: var(--ink); background: #ffe08a; }
 /* Nothing has gone wrong yet, so it does not share the warm colours of the mistakes. */
-.mistake-tag.confused { background: #cfe0ff; color: #12306b; box-shadow: inset 0 0 0 1.5px #3b63c4; }
-.mistake-tag.stumble { background: #ffb067; }
-.mistake-tag.fall { background: #c4122f; color: #fff; }
+.floor-name { position: absolute; left: 0; top: 0; padding: 0 0.35rem; border-radius: 5px; background: rgb(20 28 46 / 0.72); color: #fff; font-size: 0.82rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.packed .floor-name { font-size: 0.76rem; }
 .show-foot { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: minmax(11rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 1.5rem; padding: 0.8rem 1.5rem; background: var(--ink); color: #fff; }
 .now-move { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .count { display: flex; gap: 0.3rem; margin-top: 0.3rem; }
@@ -407,11 +458,6 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 .show-foot .quiet:hover { color: #fff; }
 .show-foot :focus-visible { outline-color: #fff; }
 
-.meter { grid-column: 1 / -1; width: 11rem; justify-self: end; margin-top: 0.5rem; padding: 0.45rem 0.7rem; border-radius: 10px; font-size: 0.82rem; font-weight: 600; color: var(--ink); background: rgb(255 255 255 / 0.88); text-shadow: none; }
-.meter-ends { display: flex; justify-content: space-between; }
-.meter-line { position: relative; height: 1.5rem; margin: 0.1rem 0.35rem; background: linear-gradient(var(--jump), var(--jump)) center / 20% 100% no-repeat, linear-gradient(var(--line), var(--line)) center / 100% 3px no-repeat; border-radius: 4px; }
-.meter-line i { position: absolute; left: 50%; width: 0.72rem; height: 0.72rem; margin-left: -0.36rem; border-radius: 50%; border: 1.5px solid #fff; transition: left 0.2s ease-out; }
-.meter-note { display: block; text-align: center; min-height: 1.4em; }
 .volume { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92rem; color: #c3ccdc; }
 .volume input { width: 5.5rem; accent-color: #fff; }
 
@@ -536,7 +582,6 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
   .studio-view { min-height: 250px; }
   .line-up { padding-inline: 1rem; }
   .names.many .name-tag { font-size: 0.66rem; padding: 0 0.25rem; }
-  .packed .mistake-tag { font-size: 0.66rem; padding: 0 0.25rem; border-radius: 4px; }
   .joining .primary { width: 100%; }
   .forecast { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .students.many { grid-template-columns: minmax(0, 1fr); }
@@ -574,6 +619,22 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
   .register-list li { gap: 0.3rem; padding-inline: 0.2rem; }
   .register-list button { min-width: 3.1rem; min-height: 2.75rem; padding-inline: 0.45rem; }
   .register-foot { position: sticky; bottom: 0; z-index: 1; margin-inline: -1rem; padding: 0.6rem 1rem; background: var(--panel); border-top: 1px solid var(--line); }
+  /* One line of dancers to swipe along, so the note stays in view beneath them. */
+  .notes-view { height: 25vh; min-height: 11rem; }
+  .note-who .portrait { display: none; }
+  .note-top { flex-wrap: nowrap; gap: 0.5rem; }
+  .note-who h2 { font-size: 1.15rem; }
+  .tell { padding-inline: 0.6rem; gap: 0.25rem; font-size: 0.92rem; white-space: nowrap; }
+  .note-editor { padding-block: 0.5rem; }
+  .writing { margin-top: 0.4rem; }
+  .show.rehearsal .show-title { max-width: calc(100% - 2rem); }
+  .note-dancers { display: flex; overflow-x: auto; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 4rem; }
+  .note-dancers li { flex: 0 0 4.1rem; }
+  .note-editor { overflow: visible; padding-inline: 0; }
+  .writing textarea { font-size: 1rem; }
+  .notes .register-foot .actions > * { flex: 1; }
+  .notes-waiting { padding-inline: 1rem; }
+  .packed .floor-name { font-size: 0.62rem; padding: 0 0.2rem; }
   .lost-list.many { columns: 1; }
   .register-panel .hint, .show-title .hint { display: none; }
   .saved.group-dialog { max-height: calc(100dvh - 1.5rem); }

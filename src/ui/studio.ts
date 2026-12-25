@@ -14,6 +14,7 @@ import { groupBar } from './groups';
 import { SKILL_NAMES } from './labels';
 import { likelyWith } from './likely';
 import { lineUpPanel } from './lineUp';
+import { pastNotes } from './pastNotes';
 import { portrait } from './portrait';
 import { FEW, roomDepth, roomShot } from './room';
 import { groupTags, moveThrough, rosterTools } from './roster';
@@ -243,7 +244,7 @@ export function studioScreen(app: App): Screen {
       'li',
       { class: 'student' },
       h('div', { class: 'student-head' }, h('h2', {}, portrait(profile), h('span', {}, name, tagged && groupTags(app, id))), !going && removeButton()),
-      going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book))), h('p', { class: 'attendance' }, attendance(id))],
+      going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book))), h('p', { class: 'attendance' }, attendance(id)), pastNotes(app.state.pastNotes[id], `past-${id}`)],
     );
   }
 

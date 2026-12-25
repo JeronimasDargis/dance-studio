@@ -23,6 +23,7 @@ export function competitionsScreen(app: App): Screen {
   const warning = h('dialog', { class: 'saved warning', 'aria-labelledby': 'warning-title' });
   const enter = (index: number) => {
     const { state } = app;
+    if (state.openNotes) return app.compete(index);
     const group = activeGroup(state);
     const team = profiles(dancersIn(state));
     const knowledge = groupKnowledge(state);

@@ -74,6 +74,8 @@ export interface MoveResult {
   available: number;
   /** One per dancer, in student order. */
   outcomes: Outcome[];
+  /** What each would have done had they known the move, with the same dice. Only differs for someone who is confused. */
+  own: Outcome[];
   /** Beats behind the music (positive) or ahead of it (negative), one per dancer. */
   timing: number[];
   /** Who did not know the move, one per dancer. */
@@ -139,11 +141,12 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
       return rollOutcome(lost ? level - CONFUSED_LEVELS : level, move.difficulty, () => rolls[i]);
     };
     const outcomes = students.map((_, i) => outcome(i, confused[i]));
+    const own = students.map((_, i) => outcome(i, false));
     const { known, late: timing } = rollLate(confused);
     const points = outcomes.map((o, i) => {
       const inTime = Math.round(available * OUTCOME_SHARE[o]);
       const kept = Math.round(available * OUTCOME_SHARE[o] * timingShare(timing[i]));
-      if (confused[i]) confusionCost += Math.round(available * OUTCOME_SHARE[outcome(i, false)] * timingShare(known[i])) - kept;
+      if (confused[i]) confusionCost += Math.round(available * OUTCOME_SHARE[own[i]] * timingShare(known[i])) - kept;
       else timingCost += inTime - kept;
       return kept;
     });
@@ -153,6 +156,7 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
       difficulty: move.difficulty,
       available,
       outcomes,
+      own,
       timing,
       confused,
       points,

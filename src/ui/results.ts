@@ -1,10 +1,11 @@
 import { skillLevel, type CompetitionReward, type GameState } from '../core/progression';
 import { sizeMultiplier, type PerformanceResult } from '../core/scoring';
-import { activeGroup, dancersIn } from '../core/groups';
-import { groupKnowledge, knowsAll } from '../core/knowledge';
+import { activeGroup, allGroups, dancersIn } from '../core/groups';
+import { knowledgeOf, knowsAll } from '../core/knowledge';
+import { struggles, type OpenNotes, type PastNote } from '../core/notes';
 import { profiles } from '../core/team';
 import { timingGrade } from '../core/timing';
-import { OUTCOMES, SKILLS, type Outcome, type Student } from '../core/types';
+import { OUTCOMES, SKILLS, type Outcome, type Skill, type Student } from '../core/types';
 import { getProfile, type StudentProfile } from '../data/students';
 import { COMPETITIONS, type Venue } from '../data/competitions';
 import { getMove } from '../data/moves';
@@ -12,6 +13,8 @@ import type { App, Screen } from './app';
 import { h, money, plural, points } from './dom';
 import { listNames } from './knowing';
 import { CONFUSED_MARK, CONFUSED_NAME, MEDAL_NAMES, OUTCOME_MARKS, OUTCOME_NAMES, SKILL_NAMES, TIMING_NAMES } from './labels';
+import { outcomeTags, VERDICT_NAMES } from './pastNotes';
+import { portrait } from './portrait';
 
 export interface Settled {
   venue: Venue;
@@ -21,34 +24,86 @@ export interface Settled {
 }
 
 export interface Rehearsed {
-  /** False if it was stopped before the end, when nobody learns anything. */
-  finished: boolean;
-  /** Ids of those who were away. */
-  away: string[];
+  /** The notes as they were when the player finished them. */
+  notes: OpenNotes;
+  /** What each dancer was told, and what came of it. */
+  given: Record<string, PastNote>;
 }
 
-/** Results of a competition or a rehearsal, for the dancers who were in it. */
-export function resultsScreen(app: App, result: PerformanceResult, cast: readonly Student[], after: Settled | Rehearsed): Screen {
+/** Results of a competition. They do not say who slipped on what: that is for the player to see. */
+export function resultsScreen(app: App, result: PerformanceResult, cast: readonly Student[], settled: Settled): Screen {
   const team = profiles(cast);
-  const settled = 'venue' in after ? after : null;
-  const { name } = activeGroup(app.state);
   return {
     element: h(
       'main',
       { class: 'results' },
-      'venue' in after ? competitionHead(result, after, team.length, name) : rehearsalHead(app, result, team.length, name, after),
-      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key(anyConfused(result)), confusionNote(result, settled !== null)),
-      h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), timingTable(result, team)),
-      settled && h('section', { class: 'panel', 'aria-labelledby': 'xp-title' }, h('h2', { id: 'xp-title' }, 'Experience earned'), xpTable(settled, team)),
+      competitionHead(result, settled, team.length, activeGroup(app.state).name),
+      h('section', { class: 'panel', 'aria-labelledby': 'xp-title' }, h('h2', { id: 'xp-title' }, 'Experience earned'), xpTable(settled, team)),
       h(
         'div',
         { class: 'actions' },
-        !settled && h('button', { class: 'secondary', on: { click: () => app.rehearse() } }, 'Rehearse again'),
-        h('button', { class: 'secondary', on: { click: () => app.show(settled ? 'competitions' : 'choreography') } }, settled ? 'Competitions' : 'Change the routine'),
+        h('button', { class: 'secondary', on: { click: () => app.show('competitions') } }, 'Competitions'),
         h('button', { class: 'primary', on: { click: () => app.show('studio') } }, 'Back to the studio'),
       ),
     ),
   };
+}
+
+const afterRehearsal = (app: App) =>
+  h(
+    'div',
+    { class: 'actions' },
+    h('button', { class: 'secondary', on: { click: () => app.rehearse() } }, 'Rehearse again'),
+    h('button', { class: 'secondary', on: { click: () => app.show('choreography') } }, 'Change the routine'),
+    h('button', { class: 'primary', on: { click: () => app.show('studio') } }, 'Back to the studio'),
+  );
+
+/** A rehearsal stopped before the end. Nobody learned anything, so there is nothing to tell. */
+export function stoppedScreen(app: App): Screen {
+  return {
+    element: h(
+      'main',
+      { class: 'results' },
+      h('header', { class: 'results-head' }, h('div', {}, h('p', { class: 'results-place' }, `Rehearsal: ${activeGroup(app.state).name}`), h('h1', {}, 'Rehearsal stopped')), h('p', { class: 'lesson stopped' }, 'You stopped before the end, so nobody has learned anything new and there are no notes to write. The same dancers will be there when you try again.')),
+      afterRehearsal(app),
+    ),
+  };
+}
+
+/** Once the notes are finished: what came of them, and at last who did what. */
+export function reviewScreen(app: App, result: PerformanceResult, after: Rehearsed): Screen {
+  const team = profiles(after.notes.cast);
+  return {
+    element: h(
+      'main',
+      { class: 'results' },
+      rehearsalHead(app, result, team.length, after.notes),
+      h('section', { class: 'panel', 'aria-labelledby': 'notes-title' }, h('h2', { id: 'notes-title' }, 'What came of your notes'), notesOutcome(after.given, team)),
+      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key(anyConfused(result)), confusionNote(result)),
+      h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), timingTable(result, team)),
+      afterRehearsal(app),
+    ),
+  };
+}
+
+function notesOutcome(given: Record<string, PastNote>, team: readonly StudentProfile[]): HTMLElement {
+  const told = team.filter((s) => given[s.id]);
+  if (!told.length) return h('p', { class: 'xp-note' }, 'You wrote no notes this time. Everyone can still have one after another rehearsal.');
+  const all = told.flatMap((s) => given[s.id].improvements);
+  const raised = all.filter((i) => i.result === 'level').length;
+  return h(
+    'div',
+    {},
+    h(
+      'ul',
+      { class: 'came-of-notes' },
+      told.map((s) => {
+        const note = given[s.id];
+        return h('li', {}, portrait(s), h('div', {}, h('p', {}, h('b', {}, s.name), note.verdict && h('span', { class: `verdict ${note.verdict}` }, VERDICT_NAMES[note.verdict])), note.text && h('p', { class: 'note-text' }, note.text), note.improvements.length > 0 && h('p', { class: 'came-of-list' }, outcomeTags(note))));
+      }),
+    ),
+    all.length > 0 && h('p', { class: 'xp-note' }, `${raised ? `${plural(raised, 'level')} gained. ` : 'No levels gained this time. '}A note works about four times in five, when the dancer really struggled with that skill: a stumble, a fall, or two smaller slips. Their next note can come after their next competition.`),
+  );
 }
 
 /** How the score is made up: what the average dancer earned, and what the size of the team adds. */
@@ -59,28 +114,30 @@ function makeUp({ score, average }: PerformanceResult, size: number): HTMLElemen
 
 const anyConfused = (result: PerformanceResult) => result.endingConfused.some(Boolean) || result.moves.some((m) => m.confused.some(Boolean));
 
-function confusionNote(result: PerformanceResult, competed: boolean): HTMLElement | null {
+function confusionNote(result: PerformanceResult): HTMLElement | null {
   if (!anyConfused(result)) return null;
   const cost = result.confusionCost ? `Not knowing the dance cost ${plural(result.confusionCost, 'point')}. ` : '';
-  return h('p', { class: 'xp-note' }, `${cost}Confused dancers wait to see what the others do, copy them late and make more mistakes.${competed ? ' Rehearse the dance to the end to teach it to them.' : ''}`);
+  return h('p', { class: 'xp-note' }, `${cost}Confused dancers wait to see what the others do, copy them late and make more mistakes. A mistake with a dotted edge came only from that, so it is nothing to do with their skill.`);
 }
 
 /** What the rehearsal taught, and who still has it to learn. */
-function lesson(app: App, { finished, away }: Rehearsed): HTMLElement {
-  if (!finished) return h('p', { class: 'lesson stopped' }, 'You stopped before the end, so nobody has learned anything new. The same dancers will be there when you try again.');
-  const knowledge = groupKnowledge(app.state);
-  const behind = dancersIn(app.state).flatMap((s, i) => (knowsAll(knowledge[i]) ? [] : [getProfile(s.id).name]));
+function lesson(app: App, { group, moves, ending, away }: OpenNotes): HTMLElement | null {
+  const now = allGroups(app.state).find((g) => g.id === group);
+  if (!now) return null;
+  const dancers = dancersIn(app.state, now);
+  const knowledge = knowledgeOf(app.state, { moves, ending }, dancers);
+  const behind = dancers.flatMap((s, i) => (knowsAll(knowledge[i]) ? [] : [getProfile(s.id).name]));
   const absent = away.map((id) => getProfile(id).name);
-  const still = behind.length ? ` ${listNames(behind)} ${behind.length === 1 ? 'was away and still has' : 'were away and still have'} it to learn.` : absent.length ? ` ${listNames(absent)} ${absent.length === 1 ? 'was' : 'were'} away, but already ${absent.length === 1 ? 'knows' : 'know'} it.` : '';
-  return h('p', { class: `lesson${behind.length ? ' behind' : ''}` }, `${knowledge.length === 1 ? getProfile(dancersIn(app.state)[0].id).name : away.length ? 'Everyone who was here' : 'Everyone'} now knows this dance.${still}`);
+  const still = behind.length ? ` ${listNames(behind)} still ${behind.length === 1 ? 'has' : 'have'} it to learn.` : absent.length ? ` ${listNames(absent)} ${absent.length === 1 ? 'was' : 'were'} away, but already ${absent.length === 1 ? 'knows' : 'know'} it.` : '';
+  return h('p', { class: `lesson${behind.length ? ' behind' : ''}` }, `${knowledge.length === 1 ? getProfile(dancers[0].id).name : away.length ? 'Everyone who was here' : 'Everyone'} now knows this dance.${still}`);
 }
 
-function rehearsalHead(app: App, result: PerformanceResult, size: number, group: string, rehearsed: Rehearsed): HTMLElement {
+function rehearsalHead(app: App, result: PerformanceResult, size: number, notes: OpenNotes): HTMLElement {
   return h(
     'header',
     { class: 'results-head' },
-    h('div', {}, h('p', { class: 'results-place' }, `Rehearsal: ${group}`), h('h1', {}, `${points(result.score)} points`), makeUp(result, size), h('p', {}, `A clean run would score ${points(result.perfectScore)}. Rehearsals earn no money or experience.`)),
-    lesson(app, rehearsed),
+    h('div', {}, h('p', { class: 'results-place' }, `Rehearsal: ${notes.groupName}`), h('h1', {}, `${points(result.score)} points`), makeUp(result, size), h('p', {}, `A clean run would score ${points(result.perfectScore)}. Rehearsals earn no money or experience.`)),
+    lesson(app, notes),
   );
 }
 
@@ -130,7 +187,7 @@ function mistakesTable(result: PerformanceResult, team: readonly StudentProfile[
       h(
         'thead',
         {},
-        h('tr', {}, h('th', { scope: 'col' }, 'Student'), result.moves.map((m) => h('th', { scope: 'col', class: m.type }, getMove(m.moveId).name)), h('th', { scope: 'col', class: 'num' }, 'Points')),
+        h('tr', {}, h('th', { scope: 'col' }, 'Student'), result.moves.map((m) => h('th', { scope: 'col', class: m.type }, getMove(m.moveId).name)), h('th', { scope: 'col', class: 'num' }, 'Points'), h('th', { scope: 'col' }, 'Struggled with')),
       ),
       h(
         'tbody',
@@ -140,17 +197,19 @@ function mistakesTable(result: PerformanceResult, team: readonly StudentProfile[
             'tr',
             {},
             h('th', { scope: 'row' }, s.name),
-            result.moves.map((m) => h('td', {}, mark(m.outcomes[i]), m.confused[i] && lostMark())),
+            result.moves.map((m) => h('td', {}, mark(m.outcomes[i], m.outcomes[i] !== 'clean' && m.own[i] === 'clean'), m.confused[i] && lostMark())),
             h('td', { class: 'num' }, points(result.moves.reduce((sum, m) => sum + m.points[i], 0))),
+            h('td', { class: 'struggled' }, struggles(result, i).map((skill) => h('span', { class: `came-of ${skill}` }, SKILL_NAMES[skill]))),
           ),
         ),
       ),
-      h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Score'), result.moves.map((m) => h('td', {}, m.total)), h('td', { class: 'num' }, points(result.score)))),
+      h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Score'), result.moves.map((m) => h('td', {}, m.total)), h('td', { class: 'num' }, points(result.score)), h('td', {}))),
     ),
   );
 }
 
-const mark = (o: Outcome) => h('span', { class: `mark ${o}`, title: OUTCOME_NAMES[o] }, h('span', { 'aria-hidden': 'true' }, OUTCOME_MARKS[o]), h('span', { class: 'sr-only' }, OUTCOME_NAMES[o]));
+/** `lost` is a mistake they only made because they did not know the move. */
+const mark = (o: Outcome, lost = false) => h('span', { class: `mark ${o}${lost ? ' only-lost' : ''}`, title: OUTCOME_NAMES[o] }, h('span', { 'aria-hidden': 'true' }, OUTCOME_MARKS[o]), h('span', { class: 'sr-only' }, OUTCOME_NAMES[o]));
 const lostMark = () => h('span', { class: 'mark confused', title: CONFUSED_NAME }, h('span', { 'aria-hidden': 'true' }, CONFUSED_MARK), h('span', { class: 'sr-only' }, `, ${CONFUSED_NAME.toLowerCase()}`));
 const key = (confused: boolean) => h('p', { class: 'key', 'aria-hidden': 'true' }, OUTCOMES.map((o) => h('span', {}, mark(o), OUTCOME_NAMES[o])), confused && h('span', {}, lostMark(), 'Confused: did not know the move'));
 
@@ -202,6 +261,8 @@ function timingTable(result: PerformanceResult, team: readonly StudentProfile[])
 
 function xpTable({ reward, before }: Settled, team: readonly StudentProfile[]): HTMLElement {
   let raised = 0;
+  // Falls teach less, so what each dancer earned would give theirs away. This is the average instead.
+  const typical = (type: Skill) => Math.round(reward.xp.reduce((sum, xp) => sum + xp[type], 0) / reward.xp.length);
   const danced = dancersIn(before);
   const rows = team.map((s, i) =>
     h(
@@ -213,14 +274,14 @@ function xpTable({ reward, before }: Settled, team: readonly StudentProfile[]): 
         const from = Math.floor(skillLevel(was));
         const to = Math.floor(skillLevel(was + reward.xp[i][type]));
         raised += to - from;
-        return h('td', {}, h('b', {}, `+${reward.xp[i][type]}`), to > from ? h('span', { class: `level-up ${type}` }, `Level ${to}`) : null);
+        return h('td', {}, `Level ${to}`, to > from ? h('span', { class: `level-up ${type}` }, `Up from ${from}`) : null);
       }),
     ),
   );
   return h(
     'div',
     {},
-    h('table', { class: 'xp' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Student'), SKILLS.map((t) => h('th', { scope: 'col', class: t }, SKILL_NAMES[t])))), h('tbody', {}, rows)),
+    h('table', { class: 'xp' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Student'), SKILLS.map((t) => h('th', { scope: 'col', class: t }, SKILL_NAMES[t], h('span', { class: 'earned' }, `about +${typical(t)} each`))))), h('tbody', {}, rows)),
     h('p', { class: 'xp-note' }, raised ? `${plural(raised, 'skill level')} gained. Harder moves teach more, and a fall teaches half as much.` : 'No new levels yet. Harder moves teach more, and a fall teaches half as much.'),
   );
 }

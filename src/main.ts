@@ -4,6 +4,7 @@ import { finishRehearsal, openRegister, unmarked, whoIsHere, wrongMarks } from '
 import { activeGroup, dancersIn } from './core/groups';
 import { danceOf, groupKnowledge, knowledgeOf } from './core/knowledge';
 import { isUnlocked, settleCompetition, type GameState } from './core/progression';
+import { finishNotes, openNotes, rehearsalResult, rehearsalSeed } from './core/notes';
 import { mixSeed } from './core/rng';
 import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
 import { judgePerformance } from './core/scoring';
@@ -16,10 +17,11 @@ import { Stage } from './stage/stage';
 import type { App, Screen, ScreenName } from './ui/app';
 import { choreographyScreen } from './ui/choreography';
 import { competitionsScreen } from './ui/competitions';
-import { h, money } from './ui/dom';
+import { announce, h, money } from './ui/dom';
+import { notesScreen } from './ui/notes';
 import { performanceScreen } from './ui/performance';
 import { registerScreen } from './ui/register';
-import { resultsScreen } from './ui/results';
+import { resultsScreen, reviewScreen, stoppedScreen } from './ui/results';
 import { muteButton } from './ui/sound';
 import { studioScreen } from './ui/studio';
 
@@ -94,19 +96,20 @@ const app: App = {
   },
   rehearse() {
     if (!activeGroup(state).routine.length || !dancersIn(state).length) return;
+    if (state.openNotes) return app.notes('Finish these notes first, with or without writing any. Then you can rehearse again.');
     app.update(openRegister(state));
     open(registerScreen(app), 'choreography');
   },
   startRehearsal() {
-    if (!state.register || unmarked(state).length || wrongMarks(state).length) return;
+    if (!state.register || state.openNotes || unmarked(state).length || wrongMarks(state).length) return;
     const group = activeGroup(state);
     const { routine, ending, track } = group;
     const cast = whoIsHere(state);
     const n = state.rehearsalsDanced + 1;
     app.update({ ...state, rehearsalsDanced: n });
     // Separate dice from competitions, so a rehearsal never gives the real result away.
-    const result = judgePerformance(routine.map(getMove), cast, mixSeed(state.seed, 1, n), knowledgeOf(state, danceOf(group), cast));
-    const { away } = state.register;
+    const knowledge = knowledgeOf(state, danceOf(group), cast);
+    const result = judgePerformance(routine.map(getMove), cast, rehearsalSeed(state, n), knowledge);
     perform({
       title: 'Rehearsal',
       backdrop: null,
@@ -116,12 +119,27 @@ const app: App = {
       track,
       onEnd: (finished) => {
         // Stopping early teaches nobody, and the register waits for them to try again.
-        if (finished) app.update(finishRehearsal(state));
-        open(resultsScreen(app, result, cast, { finished, away }));
+        if (!finished) return open(stoppedScreen(app));
+        app.update(finishRehearsal(openNotes(state, n, cast, knowledge)));
+        app.notes();
       },
     });
   },
+  notes(held) {
+    if (state.openNotes) open(notesScreen(app, held), 'notes');
+  },
+  finishNotes() {
+    const notes = state.openNotes;
+    if (!notes) return;
+    const result = rehearsalResult(state, notes, getMove);
+    const { state: after, given } = finishNotes(state, result);
+    app.update(after);
+    const raised = Object.values(given).flatMap((note) => note.improvements).filter((i) => i.result === 'level').length;
+    announce(raised ? `Notes finished. ${raised} ${raised === 1 ? 'level' : 'levels'} gained.` : 'Notes finished.');
+    open(reviewScreen(app, result, { notes, given }));
+  },
   compete(index) {
+    if (state.openNotes) return app.notes('Finish these notes first, with or without writing any. Then you can compete.');
     const venue = COMPETITIONS[index];
     const { routine, ending, track } = activeGroup(state);
     const dancers = dancersIn(state);
@@ -150,7 +168,7 @@ function perform(show: Parameters<typeof performanceScreen>[1]): void {
 }
 
 let current: Screen | null = null;
-function open(screen: Screen, name?: ScreenName | 'show'): void {
+function open(screen: Screen, name?: ScreenName | 'show' | 'notes'): void {
   frame = null;
   current?.stop?.();
   current = screen;
@@ -169,8 +187,13 @@ function open(screen: Screen, name?: ScreenName | 'show'): void {
       muteButton(),
       purse,
     );
+  const waiting =
+    header &&
+    name !== 'notes' &&
+    state.openNotes &&
+    h('p', { class: 'notes-waiting' }, `Your notes from the rehearsal with ${state.openNotes.groupName} are not finished. `, h('button', { class: 'link', on: { click: () => app.notes() } }, 'Carry on with them'));
   drawPurse();
-  root.replaceChildren(...(header ? [header, screen.element] : [screen.element]));
+  root.replaceChildren(...[header, waiting, screen.element].filter((el) => !!el));
   window.scrollTo(0, 0);
   screen.start?.();
   // Move focus to the new screen's heading so keyboard and screen reader users land in the right place.

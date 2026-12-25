@@ -1,16 +1,17 @@
 import { findProfile, STUDENTS } from '../data/students';
-import { MAIN, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, type Group } from './groups';
+import { MAIN, MAIN_NAME, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, type Group } from './groups';
 import type { Attendance, Register } from './attendance';
-import { learn, type KnownDance } from './knowledge';
+import { learn, type KnownDance, type Knowledge } from './knowledge';
+import { MAX_IMPROVEMENTS, MAX_NOTE, MAX_PAST_NOTES, type Draft, type Improvement, type OpenNotes, type PastNote, type Verdict } from './notes';
 import { cleanName } from './names';
-import { MAX_XP, type GameState, type SavedRoutine } from './progression';
+import { MAX_LEVEL, MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
 import { findSaved } from './savedRoutines';
 import { mendPlaces } from './team';
-import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type SkillXp, type Student } from './types';
+import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, one with no groups has only the main group, and in one with no dances everyone knows the current and saved routines, which is how it was before they had to be rehearsed. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, one with no groups has only the main group, and in one with no dances everyone knows the current and saved routines, which is how it was before they had to be rehearsed. In one with no notes, nobody has had one. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -35,6 +36,9 @@ export function newGame(seed: number): GameState {
     dances: [],
     attendance: {},
     register: null,
+    openNotes: null,
+    noted: [],
+    pastNotes: {},
   };
 }
 
@@ -140,6 +144,55 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
     const marks = isObject(saved.marks) ? Object.entries(saved.marks).filter((m): m is [string, 'here' | 'away'] => members.includes(m[0]) && (m[1] === 'here' || m[1] === 'away')) : [];
     return away.length < members.length ? { group: saved.group as string, away, marks: Object.fromEntries(marks) } : null;
   };
+  const readText = (text: unknown) => (typeof text === 'string' ? text.slice(0, MAX_NOTE) : '');
+  const readVerdict = (v: unknown): Verdict | null => (v === 'good' || v === 'work' ? v : null);
+  const readSkills = (list: unknown): Skill[] => (Array.isArray(list) ? SKILLS.filter((s) => list.includes(s)).slice(0, MAX_IMPROVEMENTS) : []);
+  const pastNotes: Record<string, PastNote[]> = {};
+  for (const id of present) {
+    const saved = isObject(raw.pastNotes) ? raw.pastNotes[id] : undefined;
+    if (!Array.isArray(saved) || !saved.length) continue;
+    pastNotes[id] = saved.filter(isObject).slice(-MAX_PAST_NOTES).map((note) => ({
+      rehearsal: count(note.rehearsal, 0),
+      verdict: readVerdict(note.verdict),
+      text: readText(note.text),
+      improvements: (Array.isArray(note.improvements) ? note.improvements.filter(isObject) : [])
+        .filter((i) => SKILLS.includes(i.skill as Skill) && ['level', 'later', 'fine'].includes(i.result as string))
+        .slice(0, MAX_IMPROVEMENTS)
+        .map((i) => ({ skill: i.skill, result: i.result, level: count(i.level, 1, MAX_LEVEL) }) as Improvement),
+    }));
+  }
+  /** Damaged notes are dropped whole: half a rehearsal would not be the one the player saw. */
+  const readOpenNotes = (saved: unknown): OpenNotes | null => {
+    if (!isObject(saved) || !Array.isArray(saved.moves) || !Array.isArray(saved.cast) || !Array.isArray(saved.knowledge)) return null;
+    const moves = readMoves(saved.moves);
+    const flags = (v: unknown) => Array.isArray(v) && v.length === moves.length && v.every((x) => typeof x === 'boolean');
+    const whole =
+      moves.length > 0 && moves.length === saved.moves.length && typeof saved.ending === 'string' && knownEndings.has(saved.ending) &&
+      saved.cast.length > 0 && saved.cast.length === saved.knowledge.length &&
+      saved.cast.every((s) => isObject(s) && typeof s.id === 'string' && findProfile(s.id) && isObject(s.xp) && SKILLS.every((k) => Number.isFinite((s.xp as SkillXp)[k]))) &&
+      saved.knowledge.every((k) => isObject(k) && flags(k.moves) && typeof k.ending === 'boolean');
+    if (!whole) return null;
+    const cast = saved.cast as Student[];
+    const drafts: Record<string, Draft> = {};
+    for (const { id } of cast) {
+      const draft = isObject(saved.drafts) ? saved.drafts[id] : undefined;
+      if (!isObject(draft) || !present.includes(id)) continue;
+      const corrected = isObject(draft.corrected) ? draft.corrected : {};
+      const text = readText(draft.text);
+      drafts[id] = { verdict: readVerdict(draft.verdict), text, skills: text.trim() ? readSkills(draft.skills) : [], corrected: Object.fromEntries(SKILLS.filter((s) => typeof corrected[s] === 'boolean').map((s) => [s, corrected[s] as boolean])) };
+    }
+    return {
+      group: typeof saved.group === 'string' ? saved.group : MAIN,
+      groupName: cleanName(typeof saved.groupName === 'string' ? saved.groupName : '', MAX_GROUP_NAME) || MAIN_NAME,
+      rehearsal: count(saved.rehearsal, 0),
+      moves,
+      ending: saved.ending as string,
+      cast: cast.map(({ id, xp }) => ({ id, xp: Object.fromEntries(SKILLS.map((k) => [k, count(xp[k], 0, MAX_XP)])) as SkillXp })),
+      knowledge: saved.knowledge as Knowledge[],
+      away: Array.isArray(saved.away) ? present.filter((id) => (saved.away as unknown[]).includes(id)) : [],
+      drafts,
+    };
+  };
   return {
     money: count(raw.money, fresh.money),
     students,
@@ -157,5 +210,8 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
     dances,
     attendance,
     register: readRegister(raw.register),
+    openNotes: readOpenNotes(raw.openNotes),
+    noted: known(raw.noted),
+    pastNotes,
   };
 }

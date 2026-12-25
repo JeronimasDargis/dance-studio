@@ -1,6 +1,7 @@
 import { getProfile, recruit, type StudentProfile } from '../data/students';
 import { activeGroup, changeWork, dancersIn, MAX_IN_GROUP, MAX_STUDIO } from './groups';
 import { forget } from './knowledge';
+import { forgetNotes } from './notes';
 import type { GameState } from './progression';
 import { SKILLS, type Student } from './types';
 
@@ -78,5 +79,5 @@ export function dismiss(state: GameState, id: string): GameState {
   const others = (lineUp: string[]) => lineUp.filter((other) => other !== id);
   const { [id]: _, ...attendance } = state.attendance;
   // A group left with nobody keeps its name and routine, and waits for someone to be put in it.
-  return { ...state, students, dances: forget(state.dances, id), attendance, lineUp: others(state.lineUp), groups: state.groups.map((g) => ({ ...g, lineUp: others(g.lineUp) })) };
+  return { ...state, students, dances: forget(state.dances, id), attendance, ...forgetNotes(state, id), lineUp: others(state.lineUp), groups: state.groups.map((g) => ({ ...g, lineUp: others(g.lineUp) })) };
 }

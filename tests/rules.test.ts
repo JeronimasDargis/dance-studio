@@ -896,7 +896,7 @@ describe('saving', () => {
     const state = parseSave(secondSave, MOVE_KINDS, ENDING_IDS, TRACK_IDS)!;
     const { version, savedRoutines, ...same } = old;
     expect(version).toBe(2);
-    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], groups: [], active: MAIN, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })), rehearsalsFinished: 0, dances: state.dances, attendance: {}, register: null });
+    expect(state).toEqual({ ...same, lineUp: ['amara', 'felix', 'mei', 'rowan'], groups: [], active: MAIN, recruitsMet: 0, ending: DEFAULT_ENDING, track: DEFAULT_TRACK, savedRoutines: savedRoutines.map((r: object) => ({ ...r, ending: DEFAULT_ENDING, track: DEFAULT_TRACK })), rehearsalsFinished: 0, dances: state.dances, attendance: {}, register: null, openNotes: null, noted: [], pastNotes: {} });
     expect(savedRoutines).toHaveLength(2);
     expect(isChanged(state)).toBe(false);
     expect(parseSave(serialise(state), MOVE_KINDS, ENDING_IDS, TRACK_IDS)).toEqual(state);
