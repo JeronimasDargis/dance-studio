@@ -75,8 +75,8 @@ export function performanceScreen(app: App, show: Show): Screen {
   const raised: (number | null)[] = team.map(() => null);
   const score = h('output', { class: 'score-number' }, '0');
   const gain = h('span', { class: 'score-gain', 'aria-hidden': 'true' });
-  // One dot per dancer, left of the line when early and right of it when late.
-  const dots = team.map((s, i) => h('i', { hidden: true, style: `background:${s.look.top};top:${(-0.1 + (0.98 * i) / Math.max(1, team.length - 1)).toFixed(2)}rem` }));
+  // One dot per dancer in the colours of their hair and face, left of the line when early and right of it when late.
+  const dots = team.map((s, i) => h('i', { hidden: true, style: `background:linear-gradient(${s.look.hair} 42%,${s.look.skin} 42%);top:${(-0.1 + (0.98 * i) / Math.max(1, team.length - 1)).toFixed(2)}rem` }));
   const inTime = h('span', { class: 'meter-note' }, ' ');
   const meter = h('div', { class: 'meter', 'aria-hidden': 'true' }, h('span', { class: 'meter-ends' }, h('span', {}, 'Early'), h('span', {}, 'Late')), h('div', { class: 'meter-line' }, dots), inTime);
   const current = h('p', { class: 'now-move', 'aria-live': 'polite' }, 'Get ready');

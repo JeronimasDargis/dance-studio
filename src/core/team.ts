@@ -32,12 +32,12 @@ export function mendPlaces(students: readonly Student[], saved: unknown): string
   return [...new Set(Array.isArray(saved) ? saved.filter((id) => students.some((s) => s.id === id)) : [])].slice(0, MAX_IN_GROUP);
 }
 
-/** Number of the next person waiting to join: the first who shares no name or colour with anyone in the studio. */
+/** Number of the next person waiting to join: the first who shares no name or looks with anyone in the studio. */
 function nextInLine(state: GameState): number {
   const team = profiles(state.students);
   for (let n = state.recruitsMet; ; n++) {
     const { name, look } = recruit(n);
-    if (!team.some((p) => p.name === name || p.look.top === look.top)) return n;
+    if (!team.some((p) => p.name === name || p.look === look)) return n;
   }
 }
 

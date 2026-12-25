@@ -63,7 +63,7 @@ export function buildStudio(): { group: Group; deepen(metres: number): void } {
 /** A dark theatre with a lit backdrop, so every line of the body reads clearly. */
 export function buildTheatre(): { group: Group; setBackdrop(colours: Backdrop): void; widen(metres: number, deeper: number): void } {
   const group = new Group();
-  group.add(floor('#5a4038', '#4d352f'));
+  group.add(floor('#75564a', '#66493f'));
 
   const backdropMaterial = new MeshBasicMaterial({ toneMapped: false });
   const backdrop = new Mesh(new PlaneGeometry(24, 4.6), backdropMaterial);

@@ -4,12 +4,13 @@
  *   ?move=pirouette      one move            ?type=leap       one group (or type=ending)
  *   ?frames=12           frames per move     ?outcome=fall    show a mistake
  *   ?seed=3              vary how it goes wrong, or outcome=all to compare every kind
+ *   ?dancer=7            who dances it: 0 to 3 are the first four, then everyone who might join, in order
  *   ?confused=1          dance it without knowing it. Add team=3 to see them copy the others
  */
 import { OUTCOMES, type Outcome } from '../src/core/types';
 import { ENDINGS, getEndingClip } from '../src/data/endings';
 import { getClip, MOVES } from '../src/data/moves';
-import { STUDENTS } from '../src/data/students';
+import { recruit, STUDENTS } from '../src/data/students';
 import { COUNT_IN, Director, newPlacement } from '../src/dance/director';
 import { formation } from '../src/dance/formation';
 import { Stage } from '../src/stage/stage';
@@ -30,7 +31,7 @@ box.style.cssText = `position:absolute;left:-9999px;width:${size}px;height:${siz
 document.body.append(box);
 const stage = new Stage();
 stage.mount(box);
-stage.setCast(lost.map((_, i) => STUDENTS[(Number(query.get('dancer') ?? 2) + i) % STUDENTS.length]));
+stage.setCast(lost.map((_, i) => Number(query.get('dancer') ?? 2) + i).map((n) => STUDENTS[n] ?? recruit(n - STUDENTS.length)));
 const placement = newPlacement();
 
 const wanted = (id: string, type: string) => (query.get('move') ?? id) === id && (query.get('type') ?? type) === type;

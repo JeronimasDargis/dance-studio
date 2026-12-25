@@ -15,7 +15,7 @@ import { judgePerformance, likelyScore, movePoints, outcomeChances, OUTCOME_SHAR
 import { OUTCOMES, SKILLS, type Outcome, type Student } from '../src/core/types';
 import { COMPETITIONS } from '../src/data/competitions';
 import { ENDING_IDS } from '../src/data/endings';
-import { findProfile, recruit, STUDENTS } from '../src/data/students';
+import { findProfile, recruit, STUDENTS, type StudentProfile } from '../src/data/students';
 import { dismiss, hire, hireCost, nextRecruit, swapPlaces, profiles, whoStandsWhere, withNext, withNextTrained } from '../src/core/team';
 import { getMove, MOVE_KINDS, MOVES, typeOf } from '../src/data/moves';
 import { TRACK_IDS } from '../src/music/tracks';
@@ -454,7 +454,7 @@ describe('the team', () => {
     expect(one.students).toHaveLength(1);
   });
 
-  it('keeps names, colours and people distinct through years of comings and goings', () => {
+  it('keeps names, looks and people distinct through years of comings and goings', () => {
     const rng = createRng(3);
     const seen = new Set<string>(STUDENTS.map((s) => s.id));
     let s = rich;
@@ -467,11 +467,11 @@ describe('the team', () => {
       } else s = dismiss(s, s.students[Math.floor(rng() * s.students.length)].id);
       const team = profiles(s.students);
       expect(new Set(team.map((p) => p.name)).size).toBe(team.length);
-      expect(new Set(team.map((p) => p.look.top)).size).toBe(team.length);
+      expect(new Set(team.map((p) => p.look)).size).toBe(team.length);
     }
   });
 
-  it('gives a full studio people who can be told apart', () => {
+  it('gives a full studio people who can be told apart, though all of them wear black', () => {
     const luminance = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
     const lab = (hex: string) => {
       const [r, g, b] = [1, 3, 5].map((i) => luminance(parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -479,16 +479,31 @@ describe('the team', () => {
       const [x, y, z] = [f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), f(0.2126 * r + 0.7152 * g + 0.0722 * b), f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)];
       return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
     };
+    const apart = (a: string, b: string) => Math.hypot(...lab(a).map((v, k) => v - lab(b)[k]));
+    // The same hairstyle is fine if its colour, their skin or a headband is clearly different. About 2 is the least anyone can see.
+    const alike = (a: StudentProfile['look'], b: StudentProfile['look']) => a.hairStyle === b.hairStyle && a.band === b.band && apart(a.hair, b.hair) < 18 && apart(a.skin, b.skin) < 18;
+    const looks = [...new Set([...STUDENTS.map((s) => s.look), ...Array.from({ length: 200 }, (_, n) => recruit(n).look)])];
+    const pairs = looks.flatMap((a, i) => looks.slice(0, i).filter((b) => alike(a, b)).map((b) => [a, b]));
+    expect(pairs).toEqual([]);
     const team = profiles(fill().students);
-    team.forEach((a, i) => {
-      for (const b of team.slice(0, i)) {
-        const [p, q] = [lab(a.look.top), lab(b.look.top)];
-        // About 2 is the least anyone can see. Closer than 25, their hair must differ too.
-        const apart = Math.hypot(...p.map((v, k) => v - q[k]));
-        expect(apart, `${a.name} and ${b.name}`).toBeGreaterThan(18);
-        if (apart < 25) expect(a.look.hairStyle, `${a.name} and ${b.name}`).not.toBe(b.look.hairStyle);
-      }
-    });
+    expect(new Set(team.map((p) => JSON.stringify(p.uniform))).size).toBe(MAX_STUDIO);
+  });
+
+  it('dresses everyone in the uniform, the same one for good', () => {
+    const everyone = [...STUDENTS, ...Array.from({ length: 300 }, (_, n) => recruit(n))];
+    const kinds = new Set<string>();
+    for (const { name, uniform } of everyone) {
+      const { top, legs, colour } = uniform;
+      kinds.add(JSON.stringify(uniform));
+      if (uniform.for === 'boy') expect([top === 'shirt', ['trousers', 'shorts'].includes(legs), ['black', 'grey'].includes(colour)], name).toEqual([true, true, true]);
+      else expect([['leotard', 'crop'].includes(top), ['leggings', 'shorts'].includes(legs), colour === 'black'], name).toEqual([true, true, true]);
+      // It belongs to the person, however often their name comes round.
+      expect(uniform).toEqual(everyone.find((p) => p.name === name)!.uniform);
+    }
+    // Eight for boys and eight for girls.
+    expect(kinds.size).toBe(16);
+    // Someone hired under the old lists wears what their name wears.
+    expect(findProfile('recruit-3')!.uniform).toEqual(recruit(3).uniform);
   });
 
   it('finds the same person from their id, and nobody from a made-up one', () => {

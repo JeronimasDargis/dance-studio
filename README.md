@@ -66,7 +66,22 @@ A studio opens with four dancers. It can employ up to fifteen, each hire a compl
 
 The limit is one setting, `MAX_STUDIO` in `src/core/groups.ts`, and any group can hold as many. A save with more dancers than the limit keeps them all and cannot hire until it is below it. If you raise it, check that `src/data/students.ts` still has enough names and looks, and add to the size bonuses in `src/core/scoring.ts`.
 
-`src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a colour with the studio. `src/dance/formation.ts` says where each group size stands: two rows up to six dancers, three from seven and four from eleven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
+`src/core/team.ts` holds the rules and `src/data/students.ts` the people. Names and looks come from two lists of different lengths, so they pair up differently each time round, and nobody joins who shares a name or a look with the studio. `src/dance/formation.ts` says where each group size stands: two rows up to six dancers, three from seven and four from eleven. Tests dance every size through random routines full of mistakes to check that nobody collides or leaves the stage.
+
+### The uniform
+
+Everyone wears black, everywhere they appear.
+
+| | Top | Legs | Feet |
+| --- | --- | --- | --- |
+| Boys | Black shirt | Trousers or shorts, in black or grey | White socks or bare |
+| Girls | Black leotard or black crop top | Black leggings or black shorts | White socks or bare |
+
+That makes sixteen combinations. Each person has one for good, set beside their name in `src/data/students.ts`, and the first fifteen in a new studio are all different. The save only holds who is in the studio, so older saves load with the same people in uniform. When you add a name, give it a uniform with `boy(...)` or `girl(...)`.
+
+With everyone in black, people are told apart by hair, skin, height and uniform. A test checks that no two looks are too alike, so a new look needs its own hairstyle or clearly different colours.
+
+`src/stage/figure.ts` cuts the clothes from the shape of the body, and draws skin only where it shows, so nothing pokes through. `src/stage/cloth.ts` gives black cloth a soft light along its edges, which keeps arms and legs readable against each other and a dark floor. `src/ui/portrait.ts` draws the portraits. See anyone in any move at `/gallery.html?move=toe-touch&dancer=5`: 0 to 3 are the first four, then everyone who might join, in order.
 
 ### Groups
 

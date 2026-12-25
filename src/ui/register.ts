@@ -119,7 +119,8 @@ export function registerScreen(app: App): Screen {
 
   const ANSWERS: Record<Answer, string> = { here: '“Here!”', waiting: '…', silent: 'No answer' };
   function row(id: string, i: number, next: string | undefined): HTMLElement {
-    const { name, look } = getProfile(id);
+    const profile = getProfile(id);
+    const { name } = profile;
     const marked = marks()[id];
     const said = answers.get(id);
     const record = app.state.attendance[id];
@@ -128,7 +129,7 @@ export function registerScreen(app: App): Screen {
     return h(
       'li',
       { class: `${id === next ? 'next' : ''}${wrong.includes(id) ? ' wrong' : ''}` },
-      portrait(look),
+      portrait(profile),
       h(
         'div',
         { class: 'register-name' },

@@ -22,7 +22,7 @@ export class Stage {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(28, 1, 0.1, 160);
+  private readonly camera = new PerspectiveCamera(28, 1, 0.8, 160);
   private readonly studio = buildStudio();
   private readonly theatre = buildTheatre();
   private readonly resize = new ResizeObserver(() => this.fit());
@@ -72,7 +72,7 @@ export class Stage {
       f.dispose();
     }
     this.cast = cast;
-    this.figures = cast.map((c) => new Figure(c.look));
+    this.figures = cast.map((c) => new Figure(c));
     for (const f of this.figures) this.scene.add(f.group);
   }
 

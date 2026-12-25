@@ -165,7 +165,7 @@ export function studioScreen(app: App): Screen {
     const cost = hireCost(students.length);
     const short = cost > funds;
     return [
-      h('div', {}, h('h2', { id: 'joining-title' }, portrait(next.look), `${next.name} wants to join`), h('p', {}, `${next.note}. A beginner, level 1 in every skill.`)),
+      h('div', {}, h('h2', { id: 'joining-title' }, portrait(next), `${next.name} wants to join`), h('p', {}, `${next.note}. A beginner, level 1 in every skill.`)),
       h(
         'dl',
         { class: 'forecast' },
@@ -195,7 +195,8 @@ export function studioScreen(app: App): Screen {
 
   function card(student: Student) {
     const { id } = student;
-    const { name, note, look } = getProfile(id);
+    const profile = getProfile(id);
+    const { name, note } = profile;
     const last = app.state.students.length <= MIN_STUDIO;
     const inGroups = groupsOf(app.state, id);
     const onFloor = activeGroup(app.state);
@@ -241,7 +242,7 @@ export function studioScreen(app: App): Screen {
     return h(
       'li',
       { class: 'student' },
-      h('div', { class: 'student-head' }, h('h2', {}, portrait(look), h('span', {}, name, tagged && groupTags(app, id))), !going && removeButton()),
+      h('div', { class: 'student-head' }, h('h2', {}, portrait(profile), h('span', {}, name, tagged && groupTags(app, id))), !going && removeButton()),
       going ? question() : [h('p', { class: 'student-note' }, note), h('div', { class: 'skills' }, SKILLS.map((type) => skillRow(app.state.money, student.xp[type], type, id, name, book))), h('p', { class: 'attendance' }, attendance(id))],
     );
   }

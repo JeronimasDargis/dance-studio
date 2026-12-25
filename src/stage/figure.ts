@@ -1,22 +1,44 @@
 import {
-  BufferGeometry, CapsuleGeometry, CylinderGeometry, Float32BufferAttribute, Group, LatheGeometry, Mesh, MeshStandardMaterial,
-  Skeleton as SkinSkeleton, SkinnedMesh, SphereGeometry, TorusGeometry, Uint16BufferAttribute, Vector2, type Material, type Object3D,
+  BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, Group, Mesh,
+  Skeleton as SkinSkeleton, SkinnedMesh, SphereGeometry, TorusGeometry, TubeGeometry, Uint16BufferAttribute, Vector3, type Material, type Object3D,
 } from 'three';
 import { BODY } from '../dance/body';
 import type { Placement } from '../dance/director';
 import { smooth } from '../dance/pose';
 import { Skeleton } from '../dance/skeleton';
 import type { StudentProfile } from '../data/students';
+import { cloth, plain } from './cloth';
 
 /** A horizontal slice of the torso: height above the pelvis, half width, half depth. */
 type Ring = readonly [number, number, number];
-const HIPS: readonly Ring[] = [
-  [-0.115, 0.012, 0.012], [-0.105, 0.05, 0.05], [-0.075, 0.092, 0.08], [-0.03, 0.119, 0.098], [0.015, 0.118, 0.096], [0.05, 0.109, 0.088], [0.07, 0.102, 0.082],
-];
-const TOP: readonly Ring[] = [
-  [0.035, 0.112, 0.09], [0.06, 0.109, 0.088], [0.11, 0.099, 0.081], [0.17, 0.097, 0.079], [0.24, 0.107, 0.085], [0.31, 0.122, 0.092], [0.37, 0.134, 0.092],
+/** The bare body, from between the legs up to the neck. Clothes are the same shape, a little further out. */
+const TRUNK: readonly Ring[] = [
+  [-0.115, 0.012, 0.012], [-0.105, 0.05, 0.05], [-0.075, 0.092, 0.08], [-0.03, 0.119, 0.098], [0.015, 0.118, 0.096], [0.05, 0.109, 0.088],
+  [0.11, 0.099, 0.081], [0.17, 0.097, 0.079], [0.24, 0.107, 0.085], [0.31, 0.122, 0.092], [0.37, 0.134, 0.092],
   [0.42, 0.146, 0.083], [0.455, 0.152, 0.071], [0.482, 0.14, 0.06], [0.5, 0.108, 0.053], [0.512, 0.068, 0.048], [0.518, 0.036, 0.036],
 ];
+
+/** The body's half width and half depth at any height. */
+function girth(y: number): readonly [number, number] {
+  const i = Math.min(TRUNK.length - 1, Math.max(1, TRUNK.findIndex((r) => r[0] >= y)));
+  const [[low, w0, d0], [high, w1, d1]] = [TRUNK[i - 1], TRUNK[i]];
+  const t = (y - low) / (high - low);
+  return [w0 + (w1 - w0) * t, d0 + (d1 - d0) * t];
+}
+
+/**
+ * Cloth wrapped round the body between two heights, `gap` metres out from the skin. Its edges turn in to the
+ * body, so there is never a hole to see through. `loose` holds it off the waist, as a shirt hangs.
+ */
+function wrap(from: number, to: number, gap = 0, loose = 0): Ring[] {
+  const heights = [from, ...TRUNK.map((r) => r[0]).filter((y) => y > from + 0.01 && y < to - 0.01), to];
+  const rings = heights.map((y): Ring => {
+    const [width, depth] = girth(y);
+    return [y, Math.max(width + gap, y < 0.4 ? loose : 0), Math.max(depth + gap, y < 0.4 ? loose * 0.8 : 0)];
+  });
+  const edge = (y: number): Ring => [y, girth(y)[0] * 0.95, girth(y)[1] * 0.95];
+  return gap ? [edge(from), ...rings, edge(to)] : rings;
+}
 const AROUND = 32;
 
 function torsoGeometry(rings: readonly Ring[]): BufferGeometry {
@@ -50,7 +72,11 @@ export class Figure {
   readonly group = new Group();
   private readonly skeleton = new Skeleton();
 
-  constructor(private readonly look: StudentProfile['look']) {
+  private readonly look: StudentProfile['look'];
+
+  constructor(private readonly profile: StudentProfile) {
+    const { look } = profile;
+    this.look = look;
     this.group.add(this.skeleton.root);
     this.group.scale.setScalar(look.height);
     this.dress();
@@ -79,51 +105,90 @@ export class Figure {
   }
 
   private dress(): void {
-    const { look, skeleton: s } = this;
-    const cloth = (color: string) => new MeshStandardMaterial({ color, roughness: 0.75 });
-    const skin = cloth(look.skin);
-    const hair = new MeshStandardMaterial({ color: look.hair, roughness: 0.9 });
-    const top = cloth(look.top);
-    const tights = cloth(look.legs);
-    const shoes = cloth(look.shoes);
+    const { look, skeleton: s, profile: { uniform } } = this;
+    const skin = plain(look.skin);
+    const hair = plain(look.hair, 0.9, 0.35);
+    const black = cloth('black');
+    const bottoms = cloth(uniform.colour);
+    const { top, legs, socks } = uniform;
 
-    this.addTorso(HIPS, tights);
-    this.addTorso(TOP, top);
-    add(s.chest, new CylinderGeometry(0.04, 0.046, 0.13, 16), skin, [0, 0.21, 0]);
-
-    if (look.skirt) {
-      const profile = [[0.09, 0.07], [0.125, 0.02], [0.18, -0.05], [0.25, -0.1]].map(([x, y]) => new Vector2(x, y));
-      const skirt = cloth(look.skirt);
-      skirt.side = 2;
-      add(s.pelvis, new LatheGeometry(profile, 32), skirt);
+    // Skin is only drawn where it shows, so a fold can never push it through the cloth.
+    if (top === 'shirt') {
+      this.addTorso(wrap(-0.115, 0.06, 0.004), bottoms);
+      this.addTorso(wrap(0.028, 0.505, 0.008, 0.114), black);
+    } else if (top === 'crop') {
+      this.addTorso(wrap(-0.115, 0.09, 0.003), bottoms);
+      this.addTorso(wrap(0.07, 0.29), skin);
+      this.addTorso(wrap(0.262, 0.49, 0.005), black);
+    } else {
+      this.addTorso(wrap(-0.115, 0.05, 0.005), bottoms);
+      this.addTorso(wrap(0.03, 0.405, 0.004), black);
+      this.addTorso(wrap(0.38, 0.518), skin);
+      for (const side of [1, -1]) this.addStrap(side, black);
     }
+    if (top !== 'leotard') this.addTorso(wrap(0.47, 0.518), skin);
+    add(s.chest, new CylinderGeometry(0.04, 0.046, 0.13, 16), skin, [0, 0.21, 0]);
 
     // Head: the face is marked just enough to read which way it is looking.
     add(s.neck, new SphereGeometry(0.108, 28, 22), skin, [0, 0.115, 0.005], [0.9, 1.1, 0.98]);
     add(s.neck, new SphereGeometry(0.016, 12, 10), skin, [0, 0.1, 0.112]);
-    const ink = cloth('#20161a');
+    const ink = plain('#20161a');
     for (const side of [1, -1]) add(s.neck, new SphereGeometry(0.0125, 10, 8), ink, [side * 0.038, 0.125, 0.098]);
     this.addHair(hair);
     if (look.band) {
-      const band = add(s.neck, new TorusGeometry(0.111, 0.0085, 10, 40), cloth(look.band), [0, 0.172, -0.004], [0.93, 1, 2.2], 0, Math.PI / 2 - 0.32);
+      const band = add(s.neck, new TorusGeometry(0.111, 0.0085, 10, 40), plain(look.band), [0, 0.172, -0.004], [0.93, 1, 2.2], 0, Math.PI / 2 - 0.32);
       band.receiveShadow = false;
     }
 
     s.arms.forEach((arm) => {
-      add(arm.shoulder, new SphereGeometry(0.047, 18, 14), top, [0, -0.004, 0]);
+      const shirt = top === 'shirt';
+      add(arm.shoulder, new SphereGeometry(shirt ? 0.054 : 0.047, 18, 14), top === 'leotard' ? skin : black, [0, -0.004, 0]);
+      if (shirt) limb(arm.shoulder, 0.053, 0.056, 0.155, black);
       limb(arm.shoulder, 0.036, 0.031, BODY.upperArm, skin);
       add(arm.elbow, new SphereGeometry(0.032, 14, 10), skin);
       limb(arm.elbow, 0.031, 0.022, BODY.forearm, skin);
       add(arm.wrist, new SphereGeometry(0.03, 14, 10), skin, [0, -0.045, 0], [0.55, 1.6, 0.95]);
     });
+
+    const sock = plain('#f6f5f1');
     s.legs.forEach((leg) => {
-      add(leg.hip, new SphereGeometry(0.076, 18, 14), tights);
-      limb(leg.hip, 0.074, 0.05, BODY.thigh, tights);
-      add(leg.knee, new SphereGeometry(0.051, 16, 12), tights);
-      limb(leg.knee, 0.05, 0.032, BODY.shin, tights);
-      add(leg.ankle, new SphereGeometry(0.036, 14, 10), shoes);
-      add(leg.ankle, new CapsuleGeometry(0.031, 0.135, 8, 14), shoes, [0, -0.034, 0.052], [1.05, 1, 0.98], 0, Math.PI / 2);
+      if (legs === 'shorts') {
+        // Loose and nearly to the knee over a shirt, short and close under a leotard or crop top.
+        const loose = top === 'shirt';
+        add(leg.hip, new SphereGeometry(loose ? 0.081 : 0.079, 18, 14), bottoms);
+        if (loose) limb(leg.hip, 0.081, 0.084, 0.27, bottoms);
+        else limb(leg.hip, 0.079, 0.0715, 0.15, bottoms);
+        limb(leg.hip, 0.074, 0.05, BODY.thigh, skin);
+        add(leg.knee, new SphereGeometry(0.051, 16, 12), skin);
+        limb(leg.knee, 0.05, 0.032, BODY.shin, skin);
+      } else {
+        // Trousers fall nearly straight. Leggings follow the leg and stop above the ankle.
+        const [hip, knee, hem, length] = legs === 'trousers' ? [0.081, 0.059, 0.056, 0.372] : [0.076, 0.051, 0.0365, 0.335];
+        add(leg.hip, new SphereGeometry(hip, 18, 14), bottoms);
+        limb(leg.hip, hip - 0.001, knee, BODY.thigh, bottoms);
+        add(leg.knee, new SphereGeometry(knee, 16, 12), bottoms);
+        limb(leg.knee, knee, hem, length, bottoms);
+        add(leg.knee, new CylinderGeometry(0.035, 0.032, 0.1, 16), skin, [0, 0.05 - BODY.shin, 0]);
+      }
+      const foot = socks ? sock : skin;
+      if (socks) add(leg.knee, new CylinderGeometry(0.041, 0.036, 0.13, 16), sock, [0, 0.065 - BODY.shin, 0]);
+      add(leg.ankle, new SphereGeometry(0.036, 14, 10), foot);
+      add(leg.ankle, new CapsuleGeometry(0.031, 0.135, 8, 14), foot, [0, -0.034, 0.052], [1.05, 1, 0.98], 0, Math.PI / 2);
     });
+  }
+
+  /** A leotard's shoulder strap, lying on the skin from the front over to the back. */
+  private addStrap(side: number, material: Material): void {
+    const x = 0.074;
+    const rise = [0.395, 0.42, 0.45, 0.475, 0.493];
+    const lie = (y: number, face: number) => {
+      const [width, depth] = girth(y);
+      return new Vector3(side * x, y, face * depth * Math.sqrt(Math.max(0, 1 - (x / width) ** 2)));
+    };
+    const over = new Vector3(side * x, 0.512, 0);
+    const path = new CatmullRomCurve3([...rise.map((y) => lie(y, 1)), over, ...rise.reverse().map((y) => lie(y, -1))]);
+    // Everything above the ribs moves with the chest, so the strap can hang from it directly.
+    add(this.skeleton.chest, new TubeGeometry(path, 28, 0.0125, 8), material, [0, -BODY.waist - BODY.chest, 0]);
   }
 
   /** One smooth surface that bends with the pelvis, waist and chest. */
@@ -180,6 +245,18 @@ export class Figure {
         break;
       case 'afro':
         add(neck, new SphereGeometry(0.158, 28, 20), hair, [0, 0.175, -0.052], [1.04, 1, 0.92]);
+        break;
+      case 'quiff':
+        // Swept up and back from the forehead.
+        [[-0.05, 0.215, 0.06], [0, 0.235, 0.062], [0.05, 0.225, 0.055], [-0.025, 0.25, 0.015], [0.03, 0.25, 0.01]].forEach(([x, y, z]) => add(neck, new SphereGeometry(0.046, 14, 12), hair, [x, y, z], [1, 1, 1.15]));
+        break;
+      case 'bowl':
+        // One length all round, with a straight fringe.
+        add(neck, new SphereGeometry(0.127, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.41), hair, [0, 0.135, 0.002], [0.98, 0.98, 1.02]);
+        add(neck, new CylinderGeometry(0.123, 0.12, 0.1, 28, 1, true, Math.PI * 0.3, Math.PI * 1.4), hair, [0, 0.122, 0]);
+        break;
+      case 'puffs':
+        for (const side of [1, -1]) add(neck, new SphereGeometry(0.07, 18, 14), hair, [side * 0.1, 0.225, -0.03]);
         break;
       case 'crop':
         add(neck, new SphereGeometry(0.06, 16, 12), hair, [0.015, 0.215, 0.045], [1.25, 0.6, 1]);

@@ -183,7 +183,8 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
     list.scrollTop = 0;
   }
   function memberRow(student: Student): HTMLElement {
-    const { name, look } = getProfile(student.id);
+    const profile = getProfile(student.id);
+    const { name } = profile;
     const box = h('input', {
       type: 'checkbox',
       checked: members.has(student.id),
@@ -209,7 +210,7 @@ function groupDialog(app: App, onDone: (focusKey: string) => void) {
       h(
         'label',
         { class: 'member' },
-        h('span', { class: 'member-name' }, box, portrait(look), h('span', { class: 'member-who' }, name), groupTags(app, student.id)),
+        h('span', { class: 'member-name' }, box, portrait(profile), h('span', { class: 'member-who' }, name), groupTags(app, student.id)),
         SKILLS.map((skill) => {
           const level = Math.floor(skillLevel(student.xp[skill]));
           return h('span', { class: skill }, h('span', { class: 'sr-only' }, `${SKILL_NAMES[skill]} `), h('span', { class: 'level', style: `--level:${level / 20}` }, level));

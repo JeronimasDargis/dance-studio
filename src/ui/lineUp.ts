@@ -140,7 +140,8 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
     floor.classList.toggle('picking', picked !== null);
     refill(
       floor,
-      team.map(({ name, look }, place) => {
+      team.map((profile, place) => {
+        const { name } = profile;
         const row = all.findIndex((r) => r.includes(place));
         const x = 0.5 + spots[place].x / half / 2;
         const y = all.length === 1 ? 0.5 : 1 - row / (all.length - 1);
@@ -156,7 +157,7 @@ export function lineUpPanel(app: App, onSwap: () => void): { element: HTMLElemen
               'aria-label': `${name}, ${describe(place)}`,
               on: { click: () => choose(place), pointerdown: (e) => press(e, place), pointermove: move, pointerup: release, pointercancel: release },
             },
-            portrait(look),
+            portrait(profile),
             h('span', { class: 'place-name' }, name),
           ),
         );
