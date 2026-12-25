@@ -8,7 +8,15 @@ export type Instrument =
   // Pop
   | 'kick' | 'clap' | 'open-hat' | 'crash' | 'riser' | 'synth-bass' | 'synth-chord' | 'hook'
   // Classical
-  | 'piano' | 'violin' | 'strings' | 'cello' | 'pizzicato' | 'timpani';
+  | 'piano' | 'violin' | 'strings' | 'cello' | 'pizzicato' | 'timpani'
+  // Disco
+  | 'finger-bass' | 'sizzle' | 'backbeat' | 'soar' | 'scratch'
+  // Salsa
+  | 'clave' | 'conga-open' | 'conga-slap' | 'conga-heel' | 'cowbell' | 'maracas' | 'timbale' | 'brass'
+  // Hip-hop
+  | 'boom' | 'crack' | 'sub' | 'keys' | 'flute'
+  // Tango
+  | 'bandoneon' | 'staccato' | 'scrape' | 'knock';
 
 export interface Note {
   /** Beat it sounds on. Beat 0 is the first click of the count-in. */

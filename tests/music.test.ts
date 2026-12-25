@@ -5,8 +5,9 @@ import { COUNT_IN, Director } from '../src/dance/director';
 import { ENDING_HIT, ENDINGS, getEndingClip } from '../src/data/endings';
 import { follow } from '../src/music/clock';
 import { synthesise } from '../src/music/instruments';
+import { LATE } from '../src/music/hipHop';
 import { SWING } from '../src/music/jazz';
-import { arrange, BEATS_PER_BAR, RESOLVE, type Instrument, type Note } from '../src/music/score';
+import { arrange, BEATS_PER_BAR, RESOLVE, type Instrument, type Note, type Track } from '../src/music/score';
 import { getTrack, TRACKS } from '../src/music/tracks';
 
 const key = ({ beat, ...rest }: Note, shift: number) => JSON.stringify({ at: (beat - shift).toFixed(6), ...rest });
@@ -16,6 +17,10 @@ const TRAITS: Record<string, { pulse: Instrument; parts: number[]; home: number 
   jazz: { pulse: 'bass', parts: [SWING], home: 5 },
   pop: { pulse: 'kick', parts: [0.25, 0.5, 0.75], home: 2 },
   classical: { pulse: 'pizzicato', parts: [0.25, 0.5, 0.75], home: 9 },
+  disco: { pulse: 'kick', parts: [0.25, 0.5, 0.75], home: 4 },
+  salsa: { pulse: 'cowbell', parts: [0.25, 0.5, 0.75], home: 0 },
+  'hip-hop': { pulse: 'hat', parts: [LATE, 0.5, LATE + 0.5], home: 10 },
+  tango: { pulse: 'staccato', parts: [0.25, 0.5, 0.75], home: 7 },
 };
 
 describe.each(TRACKS.map((t) => [t.name, t] as const))('%s', (_name, track) => {
@@ -127,6 +132,30 @@ it('gives each track its own tempo and instruments', () => {
   expect(new Set(TRACKS.map((t) => t.bpm)).size).toBe(TRACKS.length);
   const bands = TRACKS.map((t) => new Set(arrange(t, 0, t.bars * BEATS_PER_BAR).map((n) => n.instrument)));
   bands.forEach((band, i) => bands.slice(0, i).forEach((other) => expect([...band].filter((x) => other.has(x)).length).toBeLessThanOrEqual(1)));
+});
+
+describe('no two tracks are the same tune on different instruments', () => {
+  const bars = (track: Track) => Array.from({ length: track.bars }, (_, bar) => {
+    const notes: Note[] = [];
+    track.bar((beat, instrument, volume, rest = {}) => notes.push({ beat, instrument, volume, ...rest }), bar);
+    return notes;
+  });
+  /** Each bar's lowest note, counted up from the track's home note. */
+  const harmony = (track: Track) => bars(track).map((notes) => (Math.min(...notes.map((n) => n.pitch ?? Infinity)) - TRAITS[track.id].home + 120) % 12);
+  /** How much of the sound falls on each quarter of a beat, over the whole track. */
+  const rhythm = (track: Track) => {
+    const parts = Array<number>(16).fill(0);
+    for (const n of bars(track).flat()) parts[Math.round(n.beat * 4) % 16] += n.volume;
+    const size = Math.hypot(...parts);
+    return parts.map((p) => p / size);
+  };
+  const pairs = TRACKS.flatMap((a, i) => TRACKS.slice(0, i).map((b) => [a.name, b.name, a, b] as const));
+  it.each(pairs)('%s and %s', (_a, _b, a, b) => {
+    const [one, other] = [harmony(a), harmony(b)];
+    expect(one.filter((root, i) => root === other[i]).length).toBeLessThanOrEqual(8);
+    const likeness = rhythm(a).reduce((sum, p, i) => sum + p * rhythm(b)[i], 0);
+    expect(likeness).toBeLessThan(0.985);
+  });
 });
 
 describe('following the music', () => {

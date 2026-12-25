@@ -1,6 +1,7 @@
 import { createRng } from '../core/rng';
-import { MIX, PAN, RATE, RELEASE, synthesise } from './instruments';
+import { MIX, PAN, RELEASE, synthesise } from './instruments';
 import type { Note } from './score';
+import { RATE } from './waves';
 
 /** Seconds a damped note takes to die away, unless its instrument says otherwise. */
 const DAMP = 0.09;

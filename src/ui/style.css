@@ -229,12 +229,11 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 .move-group.closed .move-add { visibility: hidden; }
 .move-group.closed .difficulty { opacity: 0.55; }
 
-.finishing { grid-column: 1 / -1; display: flex; gap: 0.6rem 1.25rem; flex-wrap: wrap; }
-.endings { flex: 5 1 0; display: flex; align-items: center; gap: 0.5rem 0.8rem; }
-.endings.music { flex-grow: 3.4; }
-.endings h2 { color: var(--tone); font-size: 1.2rem; }
-.ending-choices, .track-choices { flex: 1; display: grid; grid-auto-flow: column; gap: 0.4rem; }
-.track-choices { grid-template-columns: auto auto auto 4.6rem; }
+.finishing { grid-column: 1 / -1; display: flex; gap: 0.4rem; flex-wrap: wrap; }
+/* A line each, so all the music is in view at once. */
+.endings { flex: 1 1 100%; display: flex; align-items: center; gap: 0.5rem 0.8rem; }
+.endings h2 { width: 4.5rem; color: var(--tone); font-size: 1.2rem; }
+.ending-choices, .track-choices { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.4rem; }
 .ending-choice, .listen { min-height: 2.6rem; padding: 0.3rem 0.5rem; border-radius: 8px; background: var(--panel); font-weight: 600; line-height: 1.15; }
 .ending-choice:hover, .ending-choice:focus-visible { background: var(--wash); }
 .listen { background: none; color: var(--tone); box-shadow: inset 0 0 0 1.5px var(--tone); }
@@ -482,13 +481,14 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 /* Laptops: keep the moves and the endings in view together above the routine. */
 @media (min-width: 1001px) and (max-width: 1380px) {
   .difficulty-bar { display: none; }
-  .finishing { column-gap: 0.9rem; }
   .endings { column-gap: 0.55rem; }
-  .endings h2 { font-size: 1.05rem; }
+  .endings h2 { width: 3.6rem; font-size: 1.05rem; }
   .ending-choice, .listen { font-size: 0.86rem; padding-inline: 0.3rem; }
-  .track-choices { grid-template-columns: auto auto auto 3.7rem; }
   .slot { padding-inline: 0.45rem; }
   .slot-name { font-size: 0.88rem; letter-spacing: -0.01em; }
+}
+@media (min-width: 1001px) and (max-height: 950px) {
+  .move { min-height: 2.2rem; }
 }
 @media (min-width: 1001px) and (max-height: 800px) {
   .choreography-top { padding-block: 0.4rem 0.45rem; }
@@ -508,8 +508,8 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
   .preview-view { max-height: 31vh; }
   .preview-about { padding-block: 0.6rem 0.7rem; }
   .library { gap: 0.6rem 1rem; }
-  .move { min-height: 2rem; padding-block: 0.15rem; }
-  .ending-choice, .listen { min-height: 2.2rem; }
+  .move { min-height: 1.75rem; padding-block: 0.05rem; }
+  .ending-choice, .listen { min-height: 1.9rem; padding-block: 0.1rem; }
   .routine { padding-block: 0.55rem 0.6rem; }
   .routine-summary { margin-bottom: 0.5rem; }
 }
@@ -520,8 +520,6 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
   .preview { order: -1; display: grid; grid-template-columns: minmax(180px, 1fr) 1.4fr; }
   .preview-view { max-height: none; min-height: 100%; }
   .library { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .endings, .endings.music { flex: 1 1 100%; }
-  .endings h2 { width: 4.5rem; }
   .slots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .slot.ending { grid-column: 1 / -1; min-height: 0; margin-left: 0; }
   .routine { position: static; }

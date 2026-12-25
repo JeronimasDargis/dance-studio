@@ -135,17 +135,21 @@ All groups share the saved routines. Use Save, Save as and Saved routines beside
 
 ## Music
 
-There are three tracks, all original and generated in the browser, with no audio files. The player picks one below the moves, can listen to a few bars, and the choice is saved with the routine. It never changes the score.
+There are seven tracks, all original and generated in the browser, with no audio files. The player picks one below the moves, can listen to a few bars, and the choice is saved with the routine. It never changes the score.
 
 | Track | Tempo | Sound |
 | --- | --- | --- |
 | Jazz (the default) | 112 beats a minute | A swing in F: ride cymbal, brushes, walking bass, vibraphone |
 | Pop | 124 | Dance pop in D: kick on every beat, claps, synth bass, chords and a hook |
 | Classical | 102 | A minor, ending in the major: rippling piano, violins, cellos and plucked basses |
+| Disco | 118 | E minor, ending in the major: kick on every beat, octave bass, open hi-hats, choked guitar and sweeping strings |
+| Salsa | 104 | C minor: a two-three clave, congas, cowbell, a piano montuno and horns. It counts twice as fast as the dancers, so one bar here is two of its own |
+| Hip-hop | 100 | B flat minor: a late, leaning beat, very low bass, electric piano and flute |
+| Tango | 115 | G minor: bandoneon, short strings on every beat, a singing violin and the two last chords that end most tangos |
 
-Each is a 16-bar tune that goes round until the last move, then a bar that builds to the final chord. The tempos stay in a range where jumps look neither rushed nor floaty.
+Each is a 16-bar tune that goes round until the last move, then a bar that builds to the final chord. The tempos stay between 100 and 124, where jumps look neither rushed nor floaty.
 
-To add a track, write a `Track` like the ones in `src/music/jazz.ts`, `pop.ts` and `classical.ts` and list it in `src/music/tracks.ts`. It says what to play in each bar, in the count-in and in the build. New instruments go in `instruments.ts`. Tests check that something marks every beat, that the tune repeats exactly, and that the last chord meets the ending.
+To add a track, write a `Track` like the ones in `src/music`, such as `jazz.ts` or `tango.ts`, and list it in `src/music/tracks.ts`. It says what to play in each bar, in the count-in and in the build. New instruments go in `ensemble.ts`, with their loudness and place in `instruments.ts`. Tests check that something marks every beat, that the tune repeats exactly, that the last chord meets the ending, and that no two tracks share their harmony or rhythm. A track's sounds are only made when it is about to play.
 
 The music's clock drives the dance, so they cannot drift apart. If a browser has no sound, the dance keeps its own time. Pausing, or switching tabs, stops both.
 

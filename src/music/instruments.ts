@@ -1,49 +1,29 @@
-import { createRng } from '../core/rng';
+import * as more from './ensemble';
 import type { Instrument } from './score';
-
-/** Samples per second for the generated sounds. The browser converts when playing. */
-export const RATE = 32000;
-const TAU = Math.PI * 2;
+import { bowed, frequency, highPass, lowPass, noise, RATE, saws, seconds, TAU } from './waves';
 
 /** How loud each instrument sits in the mix. */
 export const MIX: Record<Instrument, number> = {
   ride: 0.1, hat: 0.1, brush: 0.1, snare: 0.17, stick: 0.3, bass: 0.42, vibes: 0.13,
   kick: 0.5, clap: 0.2, 'open-hat': 0.07, crash: 0.16, riser: 0.1, 'synth-bass': 0.2, 'synth-chord': 0.055, hook: 0.1,
   piano: 0.2, violin: 0.12, strings: 0.06, cello: 0.15, pizzicato: 0.24, timpani: 0.35,
+  'finger-bass': 0.21, sizzle: 0.16, backbeat: 0.28, soar: 0.085, scratch: 0.15,
+  clave: 0.24, 'conga-open': 0.22, 'conga-slap': 0.2, 'conga-heel': 0.18, cowbell: 0.13, maracas: 0.08, timbale: 0.2, brass: 0.15,
+  boom: 0.4, crack: 0.25, sub: 0.24, keys: 0.105, flute: 0.085,
+  bandoneon: 0.1, staccato: 0.19, scrape: 0.18, knock: 0.2,
 };
 /** Left (-1) to right (1). */
 export const PAN: Record<Instrument, number> = {
   ride: 0.35, hat: -0.3, brush: -0.12, snare: -0.05, stick: 0, bass: 0, vibes: 0.18,
   kick: 0, clap: 0.08, 'open-hat': 0.25, crash: -0.2, riser: 0, 'synth-bass': 0, 'synth-chord': -0.15, hook: 0.1,
   piano: 0.15, violin: -0.3, strings: -0.1, cello: 0.3, pizzicato: 0.2, timpani: -0.05,
+  'finger-bass': 0, sizzle: 0.25, backbeat: 0.04, soar: -0.2, scratch: 0.4,
+  clave: -0.35, 'conga-open': 0.3, 'conga-slap': 0.25, 'conga-heel': 0.2, cowbell: -0.2, maracas: 0.45, timbale: -0.3, brass: -0.12,
+  boom: 0, crack: 0.04, sub: 0, keys: -0.12, flute: 0.2,
+  bandoneon: 0.15, staccato: -0.2, scrape: 0.35, knock: -0.3,
 };
 /** Seconds a note takes to die away once damped. Bowed notes overlap into the next. */
-export const RELEASE: Partial<Record<Instrument, number>> = { piano: 0.25, violin: 0.22, strings: 0.4, cello: 0.3, timpani: 0.3, 'synth-chord': 0.06, 'synth-bass': 0.04 };
-
-const seconds = (length: number, at: (t: number, i: number) => number): Float32Array<ArrayBuffer> => {
-  const out = new Float32Array(Math.round(length * RATE));
-  for (let i = 0; i < out.length; i++) out[i] = at(i / RATE, i);
-  // The last few milliseconds always fade to nothing, so no sound ends in a click.
-  const tail = Math.min(out.length, 400);
-  for (let i = 0; i < tail; i++) out[out.length - 1 - i] *= i / tail;
-  return out;
-};
-const frequency = (pitch: number) => 440 * 2 ** ((pitch - 69) / 12);
-
-function noise(seed: number): () => number {
-  const rng = createRng(seed);
-  return () => rng() * 2 - 1;
-}
-/** Simple filters that keep what is above or below a frequency. */
-function lowPass(cutoff: number): (x: number) => number {
-  const k = 1 - Math.exp((-TAU * cutoff) / RATE);
-  let y = 0;
-  return (x) => (y += k * (x - y));
-}
-function highPass(cutoff: number): (x: number) => number {
-  const low = lowPass(cutoff);
-  return (x) => x - low(x);
-}
+export const RELEASE: Partial<Record<Instrument, number>> = { piano: 0.25, violin: 0.22, strings: 0.4, cello: 0.3, timpani: 0.3, 'synth-chord': 0.06, 'synth-bass': 0.04, soar: 0.16, brass: 0.07, sub: 0.07, keys: 0.3, flute: 0.14, bandoneon: 0.07 };
 
 /** Upright bass: a plucked string with a soft thump, warm enough to hear on small speakers. */
 function bass(pitch: number): Float32Array<ArrayBuffer> {
@@ -111,31 +91,6 @@ function snare(): Float32Array<ArrayBuffer> {
 /** Rim click for the count-in. */
 function stick(): Float32Array<ArrayBuffer> {
   return seconds(0.09, (t) => Math.min(1, t / 0.0006) * (0.7 * Math.sin(TAU * 1720 * t) * Math.exp(-t * 75) + 0.45 * Math.sin(TAU * 820 * t) * Math.exp(-t * 60)));
-}
-
-/** A sawtooth with its corners smoothed, so high notes do not whistle. `step` is cycles per sample. */
-function saw(phase: number, step: number): number {
-  let y = 2 * phase - 1;
-  if (phase < step) y -= -((phase / step - 1) ** 2);
-  else if (phase > 1 - step) y -= ((phase - 1) / step + 1) ** 2;
-  return y;
-}
-
-/** Several slightly mistuned sawtooths, as in a string section or a big synth chord. `sway` adds vibrato. */
-function saws(pitch: number, detune: readonly number[], sway: (t: number) => number = () => 0): (t: number) => number {
-  const f = frequency(pitch);
-  const voices = detune.map((cents, i) => ({ step: (f * 2 ** (cents / 1200)) / RATE, phase: (i * 0.37) % 1 }));
-  return (t) => {
-    const bend = 1 + sway(t);
-    let y = 0;
-    for (const v of voices) {
-      const step = v.step * bend;
-      v.phase += step;
-      if (v.phase >= 1) v.phase -= 1;
-      y += saw(v.phase, step);
-    }
-    return y / Math.sqrt(voices.length);
-  };
 }
 
 /** Dance kick: a deep note that drops fast, with a click on the front. */
@@ -240,13 +195,6 @@ function piano(pitch: number): Float32Array<ArrayBuffer> {
   });
 }
 
-/** Bowed strings. They speak a little after the bow lands, and the vibrato grows in. */
-function bowed(pitch: number, detune: readonly number[], attack: number, bright: number): Float32Array<ArrayBuffer> {
-  const strings = saws(pitch, detune, (t) => 0.004 * Math.min(1, t / 0.5) * Math.sin(TAU * 5.4 * t));
-  const [low, lower, rumble] = [lowPass(bright), lowPass(bright * 1.6), highPass(frequency(pitch) * 0.6)];
-  return seconds(4.4, (t) => rumble(lower(low(strings(t)))) * Math.min(1, t / attack) * (0.85 + 0.15 * Math.exp(-t * 3)));
-}
-
 /** A plucked double bass or cello: short, round and clear. */
 function pizzicato(pitch: number): Float32Array<ArrayBuffer> {
   const f = frequency(pitch);
@@ -294,5 +242,27 @@ export function synthesise(instrument: Instrument, pitch = 60): Float32Array<Arr
     case 'cello': return bowed(pitch, [-3, 4], 0.05, 1300);
     case 'pizzicato': return pizzicato(pitch);
     case 'timpani': return timpani(pitch);
+    case 'finger-bass': return more.fingerBass(pitch);
+    case 'sizzle': return more.sizzle();
+    case 'backbeat': return more.backbeat();
+    case 'soar': return bowed(pitch, [-13, -4, 5, 12], 0.03, 4200, 2.8);
+    case 'scratch': return more.scratch(pitch);
+    case 'clave': return more.clave();
+    case 'conga-open': return more.congaOpen();
+    case 'conga-slap': return more.congaSlap();
+    case 'conga-heel': return more.congaHeel();
+    case 'cowbell': return more.cowbell();
+    case 'maracas': return more.maracas();
+    case 'timbale': return more.timbale();
+    case 'brass': return more.brass(pitch);
+    case 'boom': return more.boom();
+    case 'crack': return more.crack();
+    case 'sub': return more.sub(pitch);
+    case 'keys': return more.keys(pitch);
+    case 'flute': return more.flute(pitch);
+    case 'bandoneon': return more.bandoneon(pitch);
+    case 'staccato': return more.staccato(pitch);
+    case 'scrape': return more.scrape();
+    case 'knock': return more.knock();
   }
 }
