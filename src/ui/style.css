@@ -443,6 +443,23 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
 /* Nothing has gone wrong yet, so it does not share the warm colours of the mistakes. */
 .floor-name { position: absolute; left: 0; top: 0; padding: 0 0.35rem; border-radius: 5px; background: rgb(20 28 46 / 0.72); color: #fff; font-size: 0.82rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 .packed .floor-name { font-size: 0.76rem; }
+button.floor-name { min-height: 0; border: 0; box-shadow: none; cursor: pointer; }
+.show.rehearsal .show-view { cursor: pointer; }
+/* Someone messing about. Nothing like the ring for a slip. */
+.heard { position: absolute; left: 0; top: 0; padding: 0.15rem 0.55rem; border-radius: 999px; background: #fff; color: var(--ink); font-size: 0.95rem; font-weight: 700; font-style: italic; white-space: nowrap; box-shadow: 0 2px 8px rgb(20 28 46 / 0.28); cursor: pointer; }
+.heard::after { content: ''; position: absolute; left: 50%; bottom: -0.35rem; margin-left: -0.35rem; border: 0.35rem solid transparent; border-top-color: #fff; border-bottom: 0; }
+.class-news { position: absolute; left: 50%; bottom: 6.5rem; translate: -50% 0; padding: 0.4rem 0.9rem; border-radius: 10px; background: #fff; font-weight: 600; box-shadow: 0 4px 18px rgb(20 28 46 / 0.25); pointer-events: none; width: max-content; max-width: calc(100% - 2rem); }
+.class-news:empty { display: none; }
+.choices { position: absolute; left: 50%; bottom: 6.2rem; translate: -50% 0; width: min(30rem, calc(100% - 1.5rem)); max-height: calc(100% - 8rem); overflow-y: auto; padding: 1rem 1.2rem 1.1rem; border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 0 10px 40px rgb(20 28 46 / 0.4); }
+.choices h2 { font-size: 1.25rem; margin-bottom: 0.7rem; }
+.messages { display: grid; gap: 0.5rem; list-style: none; padding: 0; margin: 0; }
+.messages button { width: 100%; text-align: left; height: auto; padding-block: 0.6rem; font-weight: 500; white-space: normal; }
+.pretend { margin-top: 0.6rem; font-size: 0.92rem; color: #56607a; }
+.message { width: fit-content; max-width: 85%; padding: 0.55rem 0.85rem; border-radius: 14px; }
+.message.mine { margin-left: auto; background: #dfe7f5; border-bottom-right-radius: 4px; }
+.message.theirs { margin-top: 0.5rem; background: #e2f3e6; border-bottom-left-radius: 4px; font-weight: 600; }
+.choices-body > .actions { margin-top: 0.8rem; }
+.mark.missed { background: #e4e8ef; color: #56607a; }
 .show-foot { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: minmax(11rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 1.5rem; padding: 0.8rem 1.5rem; background: var(--ink); color: #fff; }
 .now-move { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .count { display: flex; gap: 0.3rem; margin-top: 0.3rem; }
@@ -635,6 +652,11 @@ select { font: inherit; font-weight: 500; color: inherit; min-width: 0; padding:
   .notes .register-foot .actions > * { flex: 1; }
   .notes-waiting { padding-inline: 1rem; }
   .packed .floor-name { font-size: 0.62rem; padding: 0 0.2rem; }
+  .choices, .class-news { bottom: 12.8rem; }
+  .choices { padding: 0.9rem 1rem; }
+  .choices .actions { flex-wrap: nowrap; gap: 0.4rem; }
+  .choices .actions > * { padding-inline: 0.75rem; }
+  .packed .heard { font-size: 0.74rem; padding: 0.05rem 0.4rem; }
   .lost-list.many { columns: 1; }
   .register-panel .hint, .show-title .hint { display: none; }
   .saved.group-dialog { max-height: calc(100dvh - 1.5rem); }

@@ -105,11 +105,11 @@ The plan beside the studio view shows the stage from above, with the audience at
 
 Each group has its own line-up. It is used in every rehearsal and competition and saved with the rest of the player's progress. A hire who joins the main group takes the place that opens on the audience's right. When someone leaves the studio or the group, the others close up in the same order. Saves from before there was a line-up have everyone where they always stood.
 
-Position is only for looks. `lineUp` in the game state is a list of ids by place, kept apart from `students`, whose order the dice follow. The same performance therefore gives each dancer the same result wherever they stand. `src/ui/lineUp.ts` draws the plan.
+Position never changes how well anyone dances. It only decides who is near enough to be distracted [in class](#behaviour-in-class). `lineUp` in the game state is a list of ids by place, kept apart from `students`, whose order the dice follow. The same performance therefore gives each dancer the same result wherever they stand. `src/ui/lineUp.ts` draws the plan.
 
 ## Learning a dance
 
-A group learns a dance by rehearsing it to the end. Whoever is there then knows it. Whoever is away does not, until they come to a later rehearsal of it. Stopping early teaches nobody, and competing never teaches a dance.
+A group learns a dance by rehearsing it to the end. Whoever is there then knows it, apart from any moves they [missed](#behaviour-in-class). Whoever is away does not, until they come to a later rehearsal of it. Stopping early teaches nobody, and competing never teaches a dance.
 
 Knowledge belongs to the dancer, so it goes with them to any group that dances the same routine. A dance is its moves in order and its ending. Music, places and names make no difference. When a routine changes, each dancer is compared with the closest dance they have learned, and only moves that are new or have been put somewhere else are unfamiliar. New hires know nothing. `src/core/knowledge.ts` has the rules.
 
@@ -156,6 +156,20 @@ Competitions needed to win the final:
 `npm run balance -- notes` prints the figures, and `npm run balance -- notes targets=350,700,1050,1350,1540` tries other bronze targets.
 
 The rules are in `src/core/notes.ts`. The save holds what went into the rehearsal, not what happened, so it plays out the same after a reload, and the dice for a note depend only on the rehearsal, the dancer and the skill.
+
+## Behaviour in class
+
+Now and then a dancer messes about in a rehearsal instead of dancing: chatting to a neighbour, pulling faces, poking someone or showing off. It never happens at a competition. It looks nothing like a slip, has a speech bubble and does not light the ring.
+
+- **How often.** Nobody does in about two rehearsals out of three. One dancer does in 32%, and in a class of eight or more, two do in 6%. Everyone is equally likely to.
+- **If nothing is said,** they keep it up for three moves. For one of those, the one or two dancers nearest stop to look.
+- **Pressing them,** while they are at it or up to eight beats after, stops the music and offers to send them out or contact their parent. By keyboard, Tab reaches the names, the arrow keys move between them and Enter chooses. Anyone else is just getting on with it.
+- **Sent out,** they walk off, and their place stays empty until the next rehearsal. They can still have a note for what they danced.
+- **When their parent hears,** they get straight back to dancing, and behave for the next three rehearsals they come to. The messages and replies are in `src/data/parents.ts`. It is all pretend, and nothing is sent anywhere.
+
+Anyone not dancing when a move reaches its `crux` misses it. They do not learn it, it scores nothing, and it is never counted as a mistake. They keep whatever they knew before, and learn the rest at another rehearsal. The list after the notes shows a dash.
+
+Who messes about, how and when follows from the game's seed and the number of rehearsals finished, like who is away, so stopping early or loading the game again never changes it. Who is distracted depends on who stands nearby. The rules are in `src/core/mischief.ts` and the movement in `src/dance/mischief.ts`. See it at `/gallery.html?move=grapevine&does=poke&team=3`.
 
 ## Tricks and steps
 

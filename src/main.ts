@@ -4,6 +4,7 @@ import { finishRehearsal, openRegister, unmarked, whoIsHere, wrongMarks } from '
 import { activeGroup, dancersIn } from './core/groups';
 import { danceOf, groupKnowledge, knowledgeOf } from './core/knowledge';
 import { isUnlocked, settleCompetition, type GameState } from './core/progression';
+import { mischiefFor } from './core/mischief';
 import { finishNotes, openNotes, rehearsalResult, rehearsalSeed } from './core/notes';
 import { mixSeed } from './core/rng';
 import { newGame, parseSave, SAVE_KEY, serialise } from './core/save';
@@ -117,10 +118,11 @@ const app: App = {
       result,
       ending,
       track,
-      onEnd: (finished) => {
+      mischief: mischiefFor(state, cast.map((s) => s.id), routine.length),
+      onEnd: (finished, missed) => {
         // Stopping early teaches nobody, and the register waits for them to try again.
         if (!finished) return open(stoppedScreen(app));
-        app.update(finishRehearsal(openNotes(state, n, cast, knowledge)));
+        app.update(finishRehearsal(openNotes(state, n, cast, knowledge, missed), missed));
         app.notes();
       },
     });

@@ -6,12 +6,14 @@
  *   ?seed=3              vary how it goes wrong, or outcome=all to compare every kind
  *   ?dancer=7            who dances it: 0 to 3 are the first four, then everyone who might join, in order
  *   ?confused=1          dance it without knowing it. Add team=3 to see them copy the others
+ *   ?does=chat           mess about instead of dancing: chat, faces, poke, show-off, giggle or leave. Add team=3 to see who to
  */
 import { OUTCOMES, type Outcome } from '../src/core/types';
 import { ENDINGS, getEndingClip } from '../src/data/endings';
 import { getClip, MOVES } from '../src/data/moves';
 import { recruit, STUDENTS } from '../src/data/students';
 import { COUNT_IN, Director, newPlacement } from '../src/dance/director';
+import { Antics, type Act } from '../src/dance/mischief';
 import { formation } from '../src/dance/formation';
 import { Stage } from '../src/stage/stage';
 
@@ -33,6 +35,9 @@ const stage = new Stage();
 stage.mount(box);
 stage.setCast(lost.map((_, i) => Number(query.get('dancer') ?? 2) + i).map((n) => STUDENTS[n] ?? recruit(n - STUDENTS.length)));
 const placement = newPlacement();
+const middle = Math.floor(team / 2);
+const does = query.get('does') as Act['does'] | null;
+const act: Act | null = does && { does, from: COUNT_IN, to: 99, at: team > 1 ? middle - 1 : null };
 
 const wanted = (id: string, type: string) => (query.get('move') ?? id) === id && (query.get('type') ?? type) === type;
 const spot = team > 1 ? formation(team) : [{ x: 0, z: 0 }];
@@ -48,13 +53,18 @@ for (const ending of ENDINGS) {
 }
 
 function strip(title: string, director: Director, until: number): void {
+  const antics = new Antics(director, spot);
   const section = document.createElement('section');
   section.innerHTML = `<h2>${title}</h2><div class="strip"></div>`;
   for (let i = 0; i < frames; i++) {
     const from = Number(query.get('from') ?? 0.4);
     const to = Number(query.get('to') ?? until);
     const beat = from + ((to - from) * i) / Math.max(1, frames - 1);
-    lost.forEach((_, d) => stage.place(d, director.place(d, COUNT_IN + beat, placement)));
+    lost.forEach((_, d) => {
+      director.place(d, COUNT_IN + beat, placement);
+      if (act && d === middle) antics.place(d, COUNT_IN + beat, placement, [act]);
+      stage.place(d, placement);
+    });
     if (team > 1) stage.render({ x: director.centreAt(COUNT_IN + beat), y: 1.05, width: 5.5, height: 3, from: 1.5 });
     else stage.render({ x: placement.x, y: 1.05, width: 2.5, height: 2.75, from: 1.5 });
     const cell = document.createElement('div');

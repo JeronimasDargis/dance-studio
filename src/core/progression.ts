@@ -115,6 +115,8 @@ export interface GameState extends GroupWork {
   noted: string[];
   /** By dancer, oldest first. */
   pastNotes: Record<string, PastNote[]>;
+  /** By dancer, how many more rehearsals they will behave in, now that their parent has heard. */
+  goodFor: Record<string, number>;
 }
 
 /** Buys one class. Returns the same state if it cannot be bought. */

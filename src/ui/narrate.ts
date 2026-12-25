@@ -6,11 +6,11 @@ import { listNames } from './knowing';
 
 const DOES: Record<Exclude<Outcome, 'clean'>, [string, string]> = { fall: ['falls', 'fall'], stumble: ['stumbles', 'stumble'], wobble: ['wobbles', 'wobble'] };
 
-/** One move in words, for a screen reader: only what the stage shows, including whether the floor lit up. */
-export function narrate(result: PerformanceResult, move: number, names: readonly string[]): string {
+/** One move in words, for a screen reader: only what the stage shows, including whether the floor lit up. `absent` is anyone who was not dancing it. */
+export function narrate(result: PerformanceResult, move: number, names: readonly string[], absent: (i: number) => boolean = () => false): string {
   const { moveId, outcomes, own, confused, timing } = result.moves[move];
   const say = (picks: (i: number) => boolean, one: string, many: string) => {
-    const who = names.filter((_, i) => picks(i));
+    const who = names.filter((_, i) => picks(i) && !absent(i));
     return who.length ? `${listNames(who, who.length)} ${who.length === 1 ? one : many}.` : '';
   };
   const said = [

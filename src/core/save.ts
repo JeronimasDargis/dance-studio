@@ -3,6 +3,7 @@ import { MAIN, MAIN_NAME, MAX_GROUP_NAME, MAX_GROUPS, nameProblem, type Group } 
 import type { Attendance, Register } from './attendance';
 import { learn, type KnownDance, type Knowledge } from './knowledge';
 import { MAX_IMPROVEMENTS, MAX_NOTE, MAX_PAST_NOTES, type Draft, type Improvement, type OpenNotes, type PastNote, type Verdict } from './notes';
+import { GOOD_FOR, type Missed } from './mischief';
 import { cleanName } from './names';
 import { MAX_LEVEL, MAX_XP, type GameState, type SavedRoutine } from './progression';
 import { addMove, DEFAULT_ENDING, DEFAULT_TRACK } from './routine';
@@ -11,7 +12,7 @@ import { mendPlaces } from './team';
 import { SKILLS, TRICK_TYPES, type Medal, type MoveType, type Skill, type SkillXp, type Student } from './types';
 
 export const SAVE_KEY = 'dance-studio-save';
-/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, one with no groups has only the main group, and in one with no dances everyone knows the current and saved routines, which is how it was before they had to be rehearsed. In one with no notes, nobody has had one. Older saves are brought up to date when read. */
+/** Version 2 added timing and saved routines, version 3 endings, version 4 a choice of music and of who is in the studio. A save with no line-up has everyone standing in the order they joined, which is where they always stood, one with no groups has only the main group, and in one with no dances everyone knows the current and saved routines, which is how it was before they had to be rehearsed. In one with no notes, nobody has had one, and in one from before anybody messed about in class, nobody has promised to stop. Older saves are brought up to date when read. */
 const VERSION = 4;
 export const STARTING_MONEY = 120;
 
@@ -39,6 +40,7 @@ export function newGame(seed: number): GameState {
     openNotes: null,
     noted: [],
     pastNotes: {},
+    goodFor: {},
   };
 }
 
@@ -126,7 +128,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
   const known = (list: unknown) => (Array.isArray(list) ? present.filter((id) => list.includes(id)) : []);
   let dances: KnownDance[] = [];
   if (Array.isArray(raw.dances)) {
-    for (const entry of raw.dances.filter(isObject)) dances = learn(dances, { moves: readMoves(entry.moves), ending: readEnding(entry.ending) }, known(entry.by));
+    for (const entry of raw.dances.filter(isObject)) dances = learn(dances, { moves: readMoves(entry.moves), ending: entry.ending === '' ? '' : readEnding(entry.ending) }, known(entry.by));
   } else {
     // Before dances had to be rehearsed, everyone knew every routine.
     for (const { moves, ending } of savedRoutines) dances = learn(dances, { moves, ending }, present);
@@ -144,6 +146,11 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
     const marks = isObject(saved.marks) ? Object.entries(saved.marks).filter((m): m is [string, 'here' | 'away'] => members.includes(m[0]) && (m[1] === 'here' || m[1] === 'away')) : [];
     return away.length < members.length ? { group: saved.group as string, away, marks: Object.fromEntries(marks) } : null;
   };
+  const goodFor: Record<string, number> = {};
+  for (const id of present) {
+    const left = isObject(raw.goodFor) ? count(raw.goodFor[id], 0, GOOD_FOR + 1) : 0;
+    if (left) goodFor[id] = left;
+  }
   const readText = (text: unknown) => (typeof text === 'string' ? text.slice(0, MAX_NOTE) : '');
   const readVerdict = (v: unknown): Verdict | null => (v === 'good' || v === 'work' ? v : null);
   const readSkills = (list: unknown): Skill[] => (Array.isArray(list) ? SKILLS.filter((s) => list.includes(s)).slice(0, MAX_IMPROVEMENTS) : []);
@@ -173,6 +180,11 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
       saved.knowledge.every((k) => isObject(k) && flags(k.moves) && typeof k.ending === 'boolean');
     if (!whole) return null;
     const cast = saved.cast as Student[];
+    const missed: Record<string, Missed> = {};
+    for (const { id } of cast) {
+      const gap = isObject(saved.missed) ? saved.missed[id] : undefined;
+      if (isObject(gap) && Array.isArray(gap.moves)) missed[id] = { moves: moves.flatMap((_, at) => ((gap.moves as unknown[]).includes(at) ? [at] : [])), ending: gap.ending === true };
+    }
     const drafts: Record<string, Draft> = {};
     for (const { id } of cast) {
       const draft = isObject(saved.drafts) ? saved.drafts[id] : undefined;
@@ -190,6 +202,7 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
       cast: cast.map(({ id, xp }) => ({ id, xp: Object.fromEntries(SKILLS.map((k) => [k, count(xp[k], 0, MAX_XP)])) as SkillXp })),
       knowledge: saved.knowledge as Knowledge[],
       away: Array.isArray(saved.away) ? present.filter((id) => (saved.away as unknown[]).includes(id)) : [],
+      missed,
       drafts,
     };
   };
@@ -213,5 +226,6 @@ export function parseSave(text: string | null, knownMoves: ReadonlyMap<string, M
     openNotes: readOpenNotes(raw.openNotes),
     noted: known(raw.noted),
     pastNotes,
+    goodFor,
   };
 }

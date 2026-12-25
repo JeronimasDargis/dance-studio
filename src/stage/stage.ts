@@ -93,6 +93,12 @@ export class Stage {
     ring.position.z = placement.z;
   }
 
+  /** Takes a dancer off the floor, or brings them back. */
+  show(index: number, here: boolean): void {
+    const figure = this.figures[index];
+    if (figure) figure.group.visible = here;
+  }
+
   /** Lights the floor under a dancer: 0 is off, 1 is full. */
   light(index: number, strength: number): void {
     const ring = this.rings[index];
@@ -127,7 +133,8 @@ export class Stage {
   /** Whoever is at a point on the canvas, or nobody if it is not on or near anyone. */
   dancerAt(x: number, y: number): number | null {
     let best: { index: number; far: number } | null = null;
-    this.figures.forEach((_, index) => {
+    this.figures.forEach((figure, index) => {
+      if (!figure.group.visible) return;
       const head = this.headOnScreen(index);
       const feet = this.feetOnScreen(index);
       const tall = feet.y - head.y;

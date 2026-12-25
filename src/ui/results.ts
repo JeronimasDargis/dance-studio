@@ -79,7 +79,7 @@ export function reviewScreen(app: App, result: PerformanceResult, after: Rehears
       { class: 'results' },
       rehearsalHead(app, result, team.length, after.notes),
       h('section', { class: 'panel', 'aria-labelledby': 'notes-title' }, h('h2', { id: 'notes-title' }, 'What came of your notes'), notesOutcome(after.given, team)),
-      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key(anyConfused(result)), confusionNote(result)),
+      h('section', { class: 'panel', 'aria-labelledby': 'moves-title' }, h('h2', { id: 'moves-title' }, 'Who did what'), mistakesTable(result, team), key(anyConfused(result), anyMissed(result)), confusionNote(result)),
       h('section', { class: 'panel', 'aria-labelledby': 'timing-title' }, h('h2', { id: 'timing-title' }, 'Timing'), nobodyKnew(result) ? h('p', { class: 'xp-note' }, 'Everyone was still learning this dance, so nobody could keep time. Rehearse it again to see how they do.') : timingTable(result, team)),
       afterRehearsal(app),
     ),
@@ -87,7 +87,7 @@ export function reviewScreen(app: App, result: PerformanceResult, after: Rehears
 }
 
 /** Whether the whole dance was new to all of them, which leaves nothing to say about their timing. */
-const nobodyKnew = (result: PerformanceResult) => result.endingConfused.every(Boolean) && result.moves.every((m) => m.confused.every(Boolean));
+const nobodyKnew = (result: PerformanceResult) => result.endingConfused.every((c, i) => c || result.endingMissed[i]) && result.moves.every((m) => m.confused.every((c, i) => c || m.missed[i]));
 
 function notesOutcome(given: Record<string, PastNote>, team: readonly StudentProfile[]): HTMLElement {
   const told = team.filter((s) => given[s.id]);
@@ -115,6 +115,7 @@ function makeUp({ score, average }: PerformanceResult, size: number): HTMLElemen
   return h('dl', { class: 'make-up' }, part('Average dancer', points(average)), part(`Bonus for ${plural(size, 'dancer')} (×${sizeMultiplier(size)})`, `+${points(score - average)}`), part('Score', points(score)));
 }
 
+const anyMissed = (result: PerformanceResult) => result.moves.some((m) => m.missed.some(Boolean));
 const anyConfused = (result: PerformanceResult) => result.endingConfused.some(Boolean) || result.moves.some((m) => m.confused.some(Boolean));
 
 function confusionNote(result: PerformanceResult): HTMLElement | null {
@@ -124,7 +125,7 @@ function confusionNote(result: PerformanceResult): HTMLElement | null {
 }
 
 /** What the rehearsal taught, and who still has it to learn. */
-function lesson(app: App, { group, moves, ending, away }: OpenNotes): HTMLElement | null {
+function lesson(app: App, { group, moves, ending, away, missed }: OpenNotes): HTMLElement | null {
   const now = allGroups(app.state).find((g) => g.id === group);
   if (!now) return null;
   const dancers = dancersIn(app.state, now);
@@ -132,7 +133,9 @@ function lesson(app: App, { group, moves, ending, away }: OpenNotes): HTMLElemen
   const behind = dancers.flatMap((s, i) => (knowsAll(knowledge[i]) ? [] : [getProfile(s.id).name]));
   const absent = away.map((id) => getProfile(id).name);
   const still = behind.length ? ` ${listNames(behind)} still ${behind.length === 1 ? 'has' : 'have'} it to learn.` : absent.length ? ` ${listNames(absent)} ${absent.length === 1 ? 'was' : 'were'} away, but already ${absent.length === 1 ? 'knows' : 'know'} it.` : '';
-  return h('p', { class: `lesson${behind.length ? ' behind' : ''}` }, `${knowledge.length === 1 ? getProfile(dancers[0].id).name : away.length ? 'Everyone who was here' : 'Everyone'} now knows this dance.${still}`);
+  const { length } = Object.keys(missed);
+  const who = behind.length === dancers.length ? 'Nobody danced all of it this time.' : `${knowledge.length === 1 ? getProfile(dancers[0].id).name : length ? 'Everyone who danced all of it' : away.length ? 'Everyone who was here' : 'Everyone'} now knows this dance.`;
+  return h('p', { class: `lesson${behind.length ? ' behind' : ''}` }, `${who}${still}`);
 }
 
 function rehearsalHead(app: App, result: PerformanceResult, size: number, notes: OpenNotes): HTMLElement {
@@ -200,7 +203,7 @@ function mistakesTable(result: PerformanceResult, team: readonly StudentProfile[
             'tr',
             {},
             h('th', { scope: 'row' }, s.name),
-            result.moves.map((m) => h('td', {}, mark(m.outcomes[i], m.outcomes[i] !== 'clean' && m.own[i] === 'clean'), m.confused[i] && lostMark())),
+            result.moves.map((m) => m.missed[i] ? h('td', {}, missedMark()) : h('td', {}, mark(m.outcomes[i], m.outcomes[i] !== 'clean' && m.own[i] === 'clean'), m.confused[i] && lostMark())),
             h('td', { class: 'num' }, points(result.moves.reduce((sum, m) => sum + m.points[i], 0))),
             h('td', { class: 'struggled' }, struggles(result, i).map((skill) => h('span', { class: `came-of ${skill}` }, SKILL_NAMES[skill]))),
           ),
@@ -214,12 +217,14 @@ function mistakesTable(result: PerformanceResult, team: readonly StudentProfile[
 /** `lost` is a mistake they only made because they did not know the move. */
 const mark = (o: Outcome, lost = false) => h('span', { class: `mark ${o}${lost ? ' only-lost' : ''}`, title: OUTCOME_NAMES[o] }, h('span', { 'aria-hidden': 'true' }, OUTCOME_MARKS[o]), h('span', { class: 'sr-only' }, OUTCOME_NAMES[o]));
 const lostMark = () => h('span', { class: 'mark confused', title: CONFUSED_NAME }, h('span', { 'aria-hidden': 'true' }, CONFUSED_MARK), h('span', { class: 'sr-only' }, `, ${CONFUSED_NAME.toLowerCase()}`));
-const key = (confused: boolean) => h('p', { class: 'key', 'aria-hidden': 'true' }, OUTCOMES.map((o) => h('span', {}, mark(o), OUTCOME_NAMES[o])), confused && h('span', {}, lostMark(), 'Confused: did not know the move'));
+const missedMark = () => h('span', { class: 'mark missed', title: 'Not dancing' }, h('span', { 'aria-hidden': 'true' }, '–'), h('span', { class: 'sr-only' }, 'Not dancing'));
+const key = (confused: boolean, missed: boolean) => h('p', { class: 'key', 'aria-hidden': 'true' }, OUTCOMES.map((o) => h('span', {}, mark(o), OUTCOME_NAMES[o])), missed && h('span', {}, missedMark(), 'Not dancing: messing about, distracted or sent out'), confused && h('span', {}, lostMark(), 'Confused: did not know the move'));
 
 /** Who was early, late or on the beat, drawn as a mark either side of a centre line. */
 function timingTable(result: PerformanceResult, team: readonly StudentProfile[]): HTMLElement {
   const timings = [...result.moves.map((m) => m.timing), result.endingTiming];
   const lost = [...result.moves.map((m) => m.confused), result.endingConfused];
+  const absent = [...result.moves.map((m) => m.missed), result.endingMissed];
   return h(
     'div',
     {},
@@ -243,6 +248,7 @@ function timingTable(result: PerformanceResult, team: readonly StudentProfile[])
               {},
               h('th', { scope: 'row' }, s.name),
               timings.map((timing, at) => {
+                if (absent[at][i]) return h('td', {}, missedMark());
                 const confused = lost[at][i];
                 const grade = timingGrade(timing[i]);
                 return h(
@@ -252,7 +258,7 @@ function timingTable(result: PerformanceResult, team: readonly StudentProfile[])
                   h('span', { class: `grade ${confused ? 'confused' : grade}` }, confused ? CONFUSED_NAME : grade === 'on' ? 'On' : TIMING_NAMES[grade]),
                 );
               }),
-              h('td', { class: 'num' }, `${timings.filter((t) => timingGrade(t[i]) === 'on').length} of ${timings.length}`),
+              h('td', { class: 'num' }, `${timings.filter((t, at) => !absent[at][i] && timingGrade(t[i]) === 'on').length} of ${absent.filter((a) => !a[i]).length}`),
             ),
           ),
         ),

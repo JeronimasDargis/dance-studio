@@ -1,4 +1,5 @@
 import type { Knowledge } from './knowledge';
+import type { Missed } from './mischief';
 import { createRng, mixSeed, type Rng } from './rng';
 import { OUTCOMES, skillFor, type MoveRules, type MoveType, type Outcome, type Student } from './types';
 import { skillLevel } from './progression';
@@ -80,6 +81,8 @@ export interface MoveResult {
   timing: number[];
   /** Who did not know the move, one per dancer. */
   confused: boolean[];
+  /** Who was not dancing, one per dancer. They score nothing, and nothing else about the move says anything about them. */
+  missed: boolean[];
   points: number[];
   /** The team's score for the move: the average dancer's points times the size multiplier. */
   total: number;
@@ -92,6 +95,7 @@ export interface PerformanceResult {
   /** How early or late each dancer hits the ending. It carries no points. */
   endingTiming: number[];
   endingConfused: boolean[];
+  endingMissed: boolean[];
   score: number;
   /** The average dancer's points. The rest of the score is the bonus for team size. */
   average: number;
@@ -107,9 +111,10 @@ const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
 
 /**
  * Decides the whole performance up front. The stage then plays back exactly this. `knowledge` says what each dancer
- * knows of the dance. Without it they all know everything.
+ * knows of the dance. Without it they all know everything. `missed` says who danced only some of it, by id. It uses up the
+ * same dice, so everyone else does exactly as they would have.
  */
-export function judgePerformance(routine: readonly MoveRules[], students: readonly Student[], seed: number, knowledge?: readonly Knowledge[]): PerformanceResult {
+export function judgePerformance(routine: readonly MoveRules[], students: readonly Student[], seed: number, knowledge?: readonly Knowledge[], missed: Readonly<Record<string, Missed>> = {}): PerformanceResult {
   const rng = createRng(seed);
   // Timing has its own dice, so it never changes who wobbles, stumbles or falls.
   const timingRng = createRng(mixSeed(seed, 0x71e));
@@ -143,7 +148,9 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
     const outcomes = students.map((_, i) => outcome(i, confused[i]));
     const own = students.map((_, i) => outcome(i, false));
     const { known, late: timing } = rollLate(confused);
+    const sat = students.map((s) => !!missed[s.id]?.moves.includes(at));
     const points = outcomes.map((o, i) => {
+      if (sat[i]) return 0;
       const inTime = Math.round(available * OUTCOME_SHARE[o]);
       const kept = Math.round(available * OUTCOME_SHARE[o] * timingShare(timing[i]));
       if (confused[i]) confusionCost += Math.round(available * OUTCOME_SHARE[own[i]] * timingShare(known[i])) - kept;
@@ -155,21 +162,24 @@ export function judgePerformance(routine: readonly MoveRules[], students: readon
       type: move.type,
       difficulty: move.difficulty,
       available,
-      outcomes,
-      own,
-      timing,
-      confused,
+      outcomes: outcomes.map((o, i) => (sat[i] ? 'clean' : o)),
+      own: own.map((o, i) => (sat[i] ? 'clean' : o)),
+      timing: timing.map((t, i) => (sat[i] ? 0 : t)),
+      confused: confused.map((c, i) => c && !sat[i]),
+      missed: sat,
       points,
       total: teamScore(sum(points), students.length),
     };
   });
   const endingConfused = students.map((_, i) => knowledge?.[i]?.ending === false);
-  const endingTiming = rollLate(endingConfused).late;
+  const endingMissed = students.map((s) => !!missed[s.id]?.ending);
+  const endingTiming = rollLate(endingConfused).late.map((t, i) => (endingMissed[i] ? 0 : t));
   return {
     seed,
     moves,
     endingTiming,
-    endingConfused,
+    endingConfused: endingConfused.map((c, i) => c && !endingMissed[i]),
+    endingMissed,
     score: sum(moves.map((m) => m.total)),
     average: Math.round(sum(moves.map((m) => sum(m.points))) / Math.max(1, students.length)),
     timingCost: teamScore(timingCost, students.length),

@@ -78,6 +78,7 @@ export function dismiss(state: GameState, id: string): GameState {
   if (students.length === state.students.length) return state;
   const others = (lineUp: string[]) => lineUp.filter((other) => other !== id);
   const { [id]: _, ...attendance } = state.attendance;
+  const { [id]: __, ...goodFor } = state.goodFor;
   // A group left with nobody keeps its name and routine, and waits for someone to be put in it.
-  return { ...state, students, dances: forget(state.dances, id), attendance, ...forgetNotes(state, id), lineUp: others(state.lineUp), groups: state.groups.map((g) => ({ ...g, lineUp: others(g.lineUp) })) };
+  return { ...state, students, dances: forget(state.dances, id), attendance, goodFor, ...forgetNotes(state, id), lineUp: others(state.lineUp), groups: state.groups.map((g) => ({ ...g, lineUp: others(g.lineUp) })) };
 }

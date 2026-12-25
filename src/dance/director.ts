@@ -126,7 +126,7 @@ export class Director {
     });
   }
   private readonly endCentre: number;
-  private readonly mistakes: readonly (readonly (Mistake | undefined)[])[];
+  private readonly mistakes: readonly (Mistake | undefined)[][];
   /** For each dancer, how late they are at key moments. In between, it glides from one to the next. */
   private readonly lateness: readonly (readonly Lateness[])[];
 
@@ -151,6 +151,11 @@ export class Director {
     const [a, b] = [points[next - 1], points[next]];
     const through = (beat - a.beat) / (b.beat - a.beat);
     return beat - (a.late + (b.late - a.late) * (b.steady ? through : smooth(through)));
+  }
+
+  /** Forgets a dancer's mistake in a move they were not dancing, so they do not get up from a fall nobody saw. */
+  forgive(index: number, dancer: number): void {
+    this.mistakes[index][dancer] = undefined;
   }
 
   /** Index of the move being danced, or -1 during the count-in and ending. */

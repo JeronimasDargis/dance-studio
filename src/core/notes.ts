@@ -1,5 +1,6 @@
 import { activeGroup, dancersIn } from './groups';
 import type { Knowledge } from './knowledge';
+import type { Missed } from './mischief';
 import { addXp, MAX_LEVEL, skillLevel, xpForLevel, xpToNext, type GameState } from './progression';
 import { createRng, mixSeed } from './rng';
 import { judgePerformance, type PerformanceResult } from './scoring';
@@ -41,6 +42,8 @@ export interface OpenNotes {
   /** What each of them knew of the dance before it. */
   knowledge: Knowledge[];
   away: string[];
+  /** By dancer, what those who messed about, were distracted or were sent out did not dance. */
+  missed: Record<string, Missed>;
   drafts: Record<string, Draft>;
 }
 
@@ -64,7 +67,7 @@ export const rehearsalSeed = (state: Pick<GameState, 'seed'>, rehearsal: number)
 
 /** Everything that happened in the rehearsal, worked out from the same dice as when it was danced. */
 export const rehearsalResult = (state: Pick<GameState, 'seed'>, notes: OpenNotes, moveOf: (id: string) => MoveRules): PerformanceResult =>
-  judgePerformance(notes.moves.map(moveOf), notes.cast, rehearsalSeed(state, notes.rehearsal), notes.knowledge);
+  judgePerformance(notes.moves.map(moveOf), notes.cast, rehearsalSeed(state, notes.rehearsal), notes.knowledge, notes.missed);
 
 /** Off the beat for all to see. Someone who is lost is late whatever their timing is like, so there it says nothing. */
 export const clearlyOff = (result: PerformanceResult, move: number, dancer: number): boolean => !result.moves[move].confused[dancer] && Math.abs(result.moves[move].timing[dancer]) >= CLEARLY_OFF;
@@ -87,9 +90,9 @@ export function struggles(result: PerformanceResult, dancer: number): Skill[] {
 }
 
 /** Opens the notes for a rehearsal that has just been danced to the end. Do this before the dancers learn the dance from it. */
-export function openNotes(state: GameState, rehearsal: number, cast: readonly Student[], knowledge: readonly Knowledge[]): GameState {
+export function openNotes(state: GameState, rehearsal: number, cast: readonly Student[], knowledge: readonly Knowledge[], missed: Record<string, Missed> = {}): GameState {
   const { id, name, routine, ending } = activeGroup(state);
-  return { ...state, openNotes: { group: id, groupName: name, rehearsal, moves: [...routine], ending, cast: [...cast], knowledge: [...knowledge], away: state.register?.away ?? [], drafts: {} } };
+  return { ...state, openNotes: { group: id, groupName: name, rehearsal, moves: [...routine], ending, cast: [...cast], knowledge: [...knowledge], away: state.register?.away ?? [], missed, drafts: {} } };
 }
 
 /** Whether a dancer can be given a note. Each can have one, and then another once they have next competed. */

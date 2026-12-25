@@ -1,4 +1,5 @@
 import { activeGroup, dancersIn, type GroupWork } from './groups';
+import type { Missed } from './mischief';
 import type { GameState } from './progression';
 import type { Student } from './types';
 
@@ -8,7 +9,10 @@ export interface Dance {
   ending: string;
 }
 
-/** A dance that has been rehearsed, and the ids of everyone who was there for it. */
+/**
+ * A dance that has been rehearsed, and the ids of everyone who was there for it. Someone who missed part of it has just
+ * the moves they know, in order, and an empty ending if that is what they missed.
+ */
 export interface KnownDance extends Dance {
   by: string[];
 }
@@ -73,6 +77,20 @@ export function learn(dances: readonly KnownDance[], dance: Dance, ids: readonly
   const known = dances.find((d) => sameDance(d, dance));
   if (!known) return [...dances, { moves: [...dance.moves], ending: dance.ending, by: [...ids] }];
   return dances.map((d) => (d === known ? { ...d, by: [...new Set([...d.by, ...ids])] } : d));
+}
+
+/** Teaches a dance to everyone who rehearsed it. Those who missed part of it learn the rest, on top of what they knew. */
+export function learnMost(dances: readonly KnownDance[], dance: Dance, ids: readonly string[], missed: Readonly<Record<string, Missed>>): KnownDance[] {
+  const before = knowledgeOf({ dances: [...dances] }, dance, ids.map((id) => ({ id })));
+  const partly = ids.flatMap((id, i) => {
+    const gap = missed[id];
+    if (!gap) return [];
+    const moves = dance.moves.map((_, at) => before[i].moves[at] || !gap.moves.includes(at));
+    const ending = before[i].ending || !gap.ending;
+    return moves.every(Boolean) && ending ? [] : [{ id, part: { moves: dance.moves.filter((_, at) => moves[at]), ending: ending ? dance.ending : '' } }];
+  });
+  const all = learn(dances, dance, ids.filter((id) => !partly.some((p) => p.id === id)));
+  return partly.reduce((known, { id, part }) => learn(known, part, [id]), all);
 }
 
 /** Drops someone who has left the studio, and any dance that nobody is left to remember. */

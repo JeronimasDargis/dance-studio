@@ -1,5 +1,6 @@
 import { activeGroup, dancersIn } from './groups';
-import { danceOf, learn } from './knowledge';
+import { danceOf, learnMost } from './knowledge';
+import { onePromiseLess, type Missed } from './mischief';
 import type { GameState } from './progression';
 import { createRng, mixSeed } from './rng';
 import type { Student } from './types';
@@ -84,8 +85,11 @@ export function correctRegister(state: GameState): GameState {
 /** The dancers from the active group who have turned up, in the order they joined the studio. */
 export const whoIsHere = (state: GameState): Student[] => dancersIn(state).filter((s) => !state.register?.away.includes(s.id));
 
-/** The rehearsal was danced to the end: everyone who was there now knows the dance, and the register goes on record. */
-export function finishRehearsal(state: GameState): GameState {
+/**
+ * The rehearsal was danced to the end: everyone who was there now knows the dance, apart from anything they missed, and
+ * the register goes on record.
+ */
+export function finishRehearsal(state: GameState, missed: Readonly<Record<string, Missed>> = {}): GameState {
   const { register } = state;
   if (!register) return state;
   const attendance = { ...state.attendance };
@@ -93,10 +97,12 @@ export function finishRehearsal(state: GameState): GameState {
     const { attended, missed } = attendance[id] ?? { attended: 0, missed: 0 };
     attendance[id] = register.away.includes(id) ? { attended, missed: missed + 1 } : { attended: attended + 1, missed };
   }
+  const here = whoIsHere(state).map((s) => s.id);
   return {
     ...state,
     attendance,
-    dances: learn(state.dances, danceOf(activeGroup(state)), whoIsHere(state).map((s) => s.id)),
+    dances: learnMost(state.dances, danceOf(activeGroup(state)), here, missed),
+    goodFor: onePromiseLess(state.goodFor, here),
     register: null,
     rehearsalsFinished: state.rehearsalsFinished + 1,
   };
